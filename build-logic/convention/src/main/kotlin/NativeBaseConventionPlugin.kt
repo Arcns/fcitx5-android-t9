@@ -14,6 +14,17 @@ open class NativeBaseConventionPlugin : Plugin<Project> {
 
     override fun apply(target: Project) {
         val prebuiltDir = target.rootProject.projectDir.resolve("lib/fcitx5/src/main/cpp/prebuilt")
+        val cmakeArgs = mutableListOf(
+            "-DANDROID_STL=c++_shared",
+            "-DVERSION_NAME=${Versions.baseVersionName}",
+            "-DPREBUILT_DIR=${prebuiltDir.absolutePath}"
+        )
+        target.gettextMsgfmtExecutable?.let {
+            cmakeArgs += "-DGETTEXT_MSGFMT_EXECUTABLE=$it"
+        }
+        target.gettextMsgmergeExecutable?.let {
+            cmakeArgs += "-DGETTEXT_MSGMERGE_EXECUTABLE=$it"
+        }
         val isBuildingBundle = target.rootProject.gradle.startParameter.taskNames.any {
             it.startsWith("${target.path}:bundle")
         }
@@ -24,11 +35,7 @@ open class NativeBaseConventionPlugin : Plugin<Project> {
                 @Suppress("UnstableApiUsage")
                 externalNativeBuild {
                     cmake {
-                        arguments(
-                            "-DANDROID_STL=c++_shared",
-                            "-DVERSION_NAME=${Versions.baseVersionName}",
-                            "-DPREBUILT_DIR=${prebuiltDir.absolutePath}"
-                        )
+                        arguments(*cmakeArgs.toTypedArray())
                     }
                 }
             }

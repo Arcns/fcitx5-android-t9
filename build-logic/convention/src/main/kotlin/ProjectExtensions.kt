@@ -59,6 +59,61 @@ val Project.buildTimestamp
 val Project.buildAbiOverride: String?
     get() = epn("BUILD_ABI", "buildABI")
 
+private fun Project.findHostExecutable(
+    env: String,
+    prop: String,
+    executable: String,
+    packageName: String? = null,
+): String? {
+    epn(env, prop)?.let {
+        val file = File(it)
+        if (file.canExecute()) return file.absolutePath
+    }
+
+    listOf(
+        "/opt/homebrew/bin/$executable",
+        "/usr/local/bin/$executable",
+        "/opt/local/bin/$executable",
+    ).firstOrNull { File(it).canExecute() }?.let { return it }
+
+    val brew = listOf("/opt/homebrew/bin/brew", "/usr/local/bin/brew")
+        .firstOrNull { File(it).canExecute() }
+    if (brew != null && packageName != null) {
+        val prefix = runCatching {
+            providers.exec {
+                commandLine(brew, "--prefix", packageName)
+            }.standardOutput.asText.get().trim()
+        }.getOrNull()
+        if (!prefix.isNullOrBlank()) {
+            val candidate = File(prefix, "bin/$executable")
+            if (candidate.canExecute()) return candidate.absolutePath
+        }
+    }
+
+    runCmd("which $executable").takeIf { it.isNotBlank() }?.let {
+        val file = File(it)
+        if (file.canExecute()) return file.absolutePath
+    }
+
+    return null
+}
+
+val Project.gettextMsgfmtExecutable: String?
+    get() = findHostExecutable(
+        "GETTEXT_MSGFMT_EXECUTABLE",
+        "gettextMsgfmtExecutable",
+        "msgfmt",
+        "gettext"
+    )
+
+val Project.gettextMsgmergeExecutable: String?
+    get() = findHostExecutable(
+        "GETTEXT_MSGMERGE_EXECUTABLE",
+        "gettextMsgmergeExecutable",
+        "msgmerge",
+        "gettext"
+    )
+
 val Project.signKeyBase64: String?
     get() = epn("SIGN_KEY_BASE64", "signKeyBase64")
 
