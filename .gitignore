@@ -102,3 +102,4 @@ lint/tmp/
 
 ### Kotlin ###
 .kotlin/
+/.codex-host-build/
