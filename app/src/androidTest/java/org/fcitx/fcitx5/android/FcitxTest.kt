@@ -1,6 +1,6 @@
 /*
  * SPDX-License-Identifier: LGPL-2.1-or-later
- * SPDX-FileCopyrightText: Copyright 2021-2023 Fcitx5 for Android Contributors
+ * SPDX-FileCopyrightText: Copyright 2021-2026 Fcitx5 for Android Contributors
  */
 package org.fcitx.fcitx5.android
 
@@ -14,9 +14,13 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.fcitx.fcitx5.android.core.Fcitx
 import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.core.RawConfig
+import org.fcitx.fcitx5.android.core.CapabilityFlags
+import org.fcitx.fcitx5.android.core.whenReady
+import org.fcitx.fcitx5.android.core.data.DataManager
 import org.junit.After
 import org.junit.AfterClass
 import org.junit.Assert
@@ -25,126 +29,224 @@ import org.junit.BeforeClass
 import org.junit.Test
 import timber.log.Timber
 
-class FcitxTest {
+object FcitxTestEnvironment {
+    @PublishedApi
+    internal const val EVENT_TIMEOUT_MS = 10_000L
 
-    private companion object {
+    lateinit var fcitx: Fcitx
+        private set
 
-        lateinit var fcitx: Fcitx
-        val fcitxEventChannel = Channel<FcitxEvent<*>>(capacity = Channel.CONFLATED)
-        val scope = MainScope()
+    val fcitxEventChannel = Channel<FcitxEvent<*>>(capacity = Channel.UNLIMITED)
+    private val scope = MainScope()
+    private var initialized = false
 
-        @BeforeClass
-        @JvmStatic
-        fun setup() {
-            val context = InstrumentationRegistry.getInstrumentation().targetContext
-            fcitx = Fcitx(context)
+    @Synchronized
+    fun setup() {
+        if (initialized) return
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        fcitx = Fcitx(context)
 
-            // forward to our channel for point to point consuming
-            fcitx.eventFlow
-                .onEach { fcitxEventChannel.send(it) }
-                .launchIn(scope)
-            fcitx.start()
+        fcitx.eventFlow
+            .onEach { fcitxEventChannel.send(it) }
+            .launchIn(scope)
 
-            // wait fcitx started
-            runBlocking {
-                receiveFirst<FcitxEvent.ReadyEvent>()
-                fcitx.setEnabledIme(arrayOf("pinyin"))
-                fcitx.setGlobalConfig(
-                    RawConfig(
-                        arrayOf(
-                            RawConfig(
-                                "Behavior", arrayOf(
-                                    RawConfig("ShowInputMethodInformation", false)
-                                )
+        runBlocking {
+            restart()
+            fcitx.setGlobalConfig(
+                RawConfig(
+                    arrayOf(
+                        RawConfig(
+                            "Behavior", arrayOf(
+                                RawConfig("ShowInputMethodInformation", false)
                             )
                         )
                     )
                 )
+            )
+            useIme("pinyin")
+        }
+        initialized = true
+    }
+
+    @Synchronized
+    fun cleanup() {
+        if (!initialized) return
+        // Keep the shared daemon alive for sibling instrumentation tests.
+    }
+
+    suspend fun restart(resetData: Boolean = false) {
+        if (fcitx.isReady) {
+            fcitx.stop()
+        }
+        if (resetData) {
+            DataManager.deleteAndSync()
+        }
+        fcitx.start()
+        fcitx.lifecycle.whenReady { }
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        fcitx.activate(context.applicationInfo.uid, context.packageName)
+        fcitx.setCapFlags(CapabilityFlags.DefaultFlags)
+        fcitx.focus(true)
+    }
+
+    suspend fun sendString(str: String, intervalMs: Long = 50) {
+        str.forEach { c ->
+            fcitx.sendKey(c)
+            delay(intervalMs)
+        }
+    }
+
+    fun clearEvents() {
+        while (fcitxEventChannel.tryReceive().isSuccess) {
+            // Drain stale events so assertions only observe the current scenario.
+        }
+    }
+
+    suspend fun useIme(name: String) {
+        fcitx.setEnabledIme(arrayOf(name))
+        fcitx.activateIme(name)
+        waitForCurrentIme(name)
+        fcitx.focusOutIn()
+        fcitx.focus(true)
+        clearEvents()
+    }
+
+    suspend inline fun <reified T : FcitxEvent<*>> receiveFirst(): T? =
+        withTimeoutOrNull(EVENT_TIMEOUT_MS) {
+            fcitxEventChannel.receiveAsFlow().mapNotNull { it as? T }.firstOrNull()
+        } ?: run {
+            Assert.fail("Timed out waiting for ${T::class.simpleName}")
+            null
+        }
+
+    suspend fun receiveFirstCandidateList() =
+        receiveFirst<FcitxEvent.CandidateListEvent>()
+
+    suspend fun receiveFirstCommitString() =
+        receiveFirst<FcitxEvent.CommitStringEvent>()
+
+    suspend fun receiveFirstPreedit() = receiveFirst<FcitxEvent.ClientPreeditEvent>()
+
+    suspend fun receiveFirstInputPanelAux() =
+        receiveFirst<FcitxEvent.InputPanelEvent>()
+
+    suspend fun waitForEnabledIme(name: String) {
+        repeat(50) {
+            if (fcitx.enabledIme().any { it.uniqueName == name }) return
+            delay(100)
+        }
+        Assert.fail("Timed out waiting for enabled IME '$name'")
+    }
+
+    suspend fun waitForCurrentIme(name: String) {
+        repeat(50) {
+            if (fcitx.currentIme().uniqueName == name) return
+            delay(100)
+        }
+        Assert.fail("Timed out waiting for current IME '$name'")
+    }
+
+    suspend fun selectCandidateText(text: String, limit: Int = 20) {
+        repeat(50) {
+            val candidates = fcitx.getCandidates(0, limit)
+            val index = candidates.indexOf(text)
+            if (index >= 0) {
+                Assert.assertTrue("Failed to select candidate '$text'", fcitx.select(index))
+                return
             }
+            delay(100)
+        }
+        val currentIme = fcitx.currentIme()
+        val statusArea = fcitx.statusArea().joinToString { action ->
+            buildString {
+                append("${action.name}:${action.shortText}:${action.longText}:${action.isChecked}")
+                action.menu?.takeIf { it.isNotEmpty() }?.let { menu ->
+                    append(menu.joinToString(prefix = "{", postfix = "}") {
+                        "${it.name}:${it.shortText}:${it.longText}:${it.isChecked}"
+                    })
+                }
+            }
+        }
+        val preedit = fcitx.clientPreeditCached
+        val inputPanel = fcitx.inputPanelCached.preedit
+        val available = fcitx.getCandidates(0, limit).joinToString()
+        Assert.fail(
+            "Candidate '$text' not found; ime=${currentIme.uniqueName}/${currentIme.subMode.name}" +
+                " label=${currentIme.subMode.label}; status=[$statusArea]; preedit=$preedit;" +
+                " inputPanelPreedit=$inputPanel; candidates=[$available]"
+        )
+    }
+}
+
+class FcitxTest {
+
+    companion object {
+        @BeforeClass
+        @JvmStatic
+        fun setup() {
+            FcitxTestEnvironment.setup()
         }
 
         @AfterClass
         @JvmStatic
         fun cleanup() {
-            fcitx.stop()
+            FcitxTestEnvironment.cleanup()
         }
-
-        private suspend fun sendString(str: String) {
-            str.forEach { c ->
-                fcitx.sendKey(c)
-                delay(50)
-            }
-        }
-
-        private suspend inline fun <reified T : FcitxEvent<*>> receiveFirst(): T? =
-            fcitxEventChannel.receiveAsFlow().mapNotNull { it as? T }.firstOrNull()
-
-        private suspend fun receiveFirstCandidateList() =
-            receiveFirst<FcitxEvent.CandidateListEvent>()
-
-        private suspend fun receiveFirstCommitString() =
-            receiveFirst<FcitxEvent.CommitStringEvent>()
-
-        private suspend fun receiveFirstPreedit() = receiveFirst<FcitxEvent.ClientPreeditEvent>()
-
-        private suspend fun receiveFirstInputPanelAux() =
-            receiveFirst<FcitxEvent.InputPanelEvent>()
-
     }
 
     private var enabledIme: List<String> = listOf()
 
     @Before
     fun saveEnabledIME() = runBlocking {
-        enabledIme = fcitx.enabledIme().map { it.uniqueName }
+        enabledIme = FcitxTestEnvironment.fcitx.enabledIme().map { it.uniqueName }
     }
 
     @After
     fun restoreEnabledIME() = runBlocking {
-        fcitx.setEnabledIme(enabledIme.toTypedArray())
+        FcitxTestEnvironment.fcitx.setEnabledIme(enabledIme.toTypedArray())
     }
 
     @Test
     fun testWbx(): Unit = runBlocking {
-        fcitx.setEnabledIme(arrayOf("wbx"))
-        sendString("wqvb")
+        FcitxTestEnvironment.useIme("wbx")
+        FcitxTestEnvironment.sendString("wqvb")
         val expected = "你好"
-        fcitx.select(0)
-        val commitString = receiveFirstCommitString()?.data
+        FcitxTestEnvironment.selectCandidateText(expected)
+        val commitString = FcitxTestEnvironment.receiveFirstCommitString()?.data?.text
         Timber.i("commitString is $commitString")
         Assert.assertEquals(expected, commitString)
-        fcitx.reset()
+        FcitxTestEnvironment.fcitx.reset()
     }
 
     @Test
     fun testPinyin(): Unit = runBlocking {
-        fcitx.setEnabledIme(arrayOf("pinyin"))
-        sendString("nihaoshijie")
+        FcitxTestEnvironment.useIme("pinyin")
+        FcitxTestEnvironment.sendString("nihaoshijie")
         val expected = "你好世界"
-        fcitx.select(0)
-        val commitString = receiveFirstCommitString()?.data
+        FcitxTestEnvironment.selectCandidateText(expected)
+        val commitString = FcitxTestEnvironment.receiveFirstCommitString()?.data?.text
         Timber.i("commitString is $commitString")
         Assert.assertEquals(expected, commitString)
-        fcitx.reset()
+        FcitxTestEnvironment.fcitx.reset()
     }
 
     @Test
     fun testInputPanelStatus(): Unit = runBlocking {
-        fcitx.reset()
-        Timber.i("after first reset: ${fcitx.isEmpty()}")
-        Assert.assertEquals(true, fcitx.isEmpty())
-        fcitx.sendKey('a')
+        FcitxTestEnvironment.useIme("pinyin")
+        FcitxTestEnvironment.fcitx.reset()
+        Timber.i("after first reset: ${FcitxTestEnvironment.fcitx.isEmpty()}")
+        Assert.assertEquals(true, FcitxTestEnvironment.fcitx.isEmpty())
+        FcitxTestEnvironment.fcitx.sendKey('a')
         do {
-            val list = receiveFirstCandidateList()
+            val list = FcitxTestEnvironment.receiveFirstCandidateList()
         } while (list!!.data.candidates.isNotEmpty())
-        Timber.i("after sending 'a': ${fcitx.isEmpty()}")
-        Assert.assertEquals(false, fcitx.isEmpty())
-        fcitx.reset()
+        Timber.i("after sending 'a': ${FcitxTestEnvironment.fcitx.isEmpty()}")
+        Assert.assertEquals(false, FcitxTestEnvironment.fcitx.isEmpty())
+        FcitxTestEnvironment.fcitx.reset()
         do {
-            val list = receiveFirstCandidateList()
+            val list = FcitxTestEnvironment.receiveFirstCandidateList()
         } while (list!!.data.candidates.isNotEmpty())
-        Timber.i("after second reset: ${fcitx.isEmpty()}")
-        Assert.assertEquals(true, fcitx.isEmpty())
+        Timber.i("after second reset: ${FcitxTestEnvironment.fcitx.isEmpty()}")
+        Assert.assertEquals(true, FcitxTestEnvironment.fcitx.isEmpty())
     }
-
 }

@@ -5,7 +5,6 @@
 package org.fcitx.fcitx5.android.core
 
 import android.content.Context
-import android.os.Build
 import androidx.annotation.Keep
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.channels.BufferOverflow
@@ -396,11 +395,6 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
             eventFlow_.tryEmit(event)
         }
 
-        // will be called in fcitx main thread
-        private fun onFirstRun() {
-            Timber.i("onFirstRun")
-        }
-
         /**
          * register a [FcitxEvent] handler that will fire before events go into [eventFlow_]
          */
@@ -451,11 +445,6 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
                     extDomains.toTypedArray()
                 )
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                lifecycle.launchWhenReady {
-                    SubtypeManager.syncWith(enabledIme())
-                }
-            }
         }
 
         override fun nativeLoopOnce() {
@@ -492,21 +481,14 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         }.let { ImmutableGraph(it) }
     }
 
-    private var firstRun by AppPrefs.getInstance().internal.firstRun
-
-    private fun handleFirstRunReadyEvent(event: FcitxEvent<*>) {
-        if (event is FcitxEvent.ReadyEvent && firstRun) {
-            firstRun = false
-            // this method runs in same thread with `startupFcitx`
-            // block it will also block fcitx
-            onFirstRun()
-            unregisterFcitxEventHandler(::handleFcitxEvent)
-        }
-    }
-
     private fun handleFcitxEvent(event: FcitxEvent<*>) {
         when (event) {
-            is FcitxEvent.ReadyEvent -> lifecycleRegistry.postEvent(FcitxLifecycle.Event.ON_READY)
+            is FcitxEvent.ReadyEvent -> {
+                lifecycleRegistry.postEvent(FcitxLifecycle.Event.ON_READY)
+                lifecycle.launchWhenReady {
+                    RimeBootstrap.runIfNeeded(this@Fcitx)
+                }
+            }
             is FcitxEvent.IMChangeEvent -> inputMethodEntryCached = event.data
             is FcitxEvent.StatusAreaEvent -> {
                 val (actions, im) = event.data
@@ -528,9 +510,6 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         if (lifecycle.currentState != FcitxLifecycle.State.STOPPED) {
             Timber.w("Skip starting fcitx: not at stopped state!")
             return
-        }
-        if (firstRun) {
-            registerFcitxEventHandler(::handleFirstRunReadyEvent)
         }
         registerFcitxEventHandler(::handleFcitxEvent)
         lifecycleRegistry.postEvent(FcitxLifecycle.Event.ON_START)

@@ -51,10 +51,6 @@ fcitxComponent {
     installPrebuiltAssets = true
 }
 
-generateDataDescriptor {
-    symlinks.put("usr/share/rime-data/opencc", "usr/share/opencc")
-}
-
 dependencies {
     implementation(project(":lib:fcitx5"))
     implementation(project(":lib:plugin-base"))
