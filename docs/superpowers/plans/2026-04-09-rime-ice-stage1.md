@@ -8,6 +8,21 @@
 
 **Tech Stack:** Kotlin, Android instrumentation tests, JVM/unit tests, existing Fcitx daemon bridge, `plugin/rime` CMake packaging, `DataManager.sync()`, `librime-lua`
 
+## 状态回填（2026-04-10）
+
+- 当前状态：已完成
+- 主要落地提交：
+  - `d0ec21d5` `feat(rime): integrate stage1 rime-ice defaults`
+  - `389d4689` `第一阶段文件`
+  - `c3db125b` `第一阶段文件`
+- 关键验收证据：
+  - `./gradlew :plugin:rime:assembleDebug`
+  - `./gradlew :app:testDebugUnitTest --tests org.fcitx.fcitx5.android.core.RimeBootstrapTest`
+  - `/Users/arc/Library/Android/sdk/platform-tools/adb shell am instrument -w -e class org.fcitx.fcitx5.android.RimeIceStage1Test org.fcitx.fcitx5.android.debug.test/androidx.test.runner.AndroidJUnitRunner`
+    结果：`OK (3 tests)`
+  - `/Users/arc/Library/Android/sdk/platform-tools/adb shell am instrument -w -e class org.fcitx.fcitx5.android.FcitxTest org.fcitx.fcitx5.android.debug.test/androidx.test.runner.AndroidJUnitRunner`
+    结果：`OK (3 tests)`
+
 ---
 
 ## 文件结构与职责
@@ -48,7 +63,7 @@
 - Create: `plugin/rime/src/main/cpp/rime-data/*`
 - Modify: `plugin/rime/src/main/cpp/CMakeLists.txt`
 
-- [ ] **Step 1: 先做仓库收口盘点，消除“资产层半落地、源码层未收口”的歧义**
+- [x] **Step 1: 先做仓库收口盘点，消除“资产层半落地、源码层未收口”的歧义**
 
 盘点对象：
 
@@ -63,7 +78,7 @@
 - 把不属于第一阶段普通方案的资源从真源目录中剔除
 - 将这次收口结论写进 `UPSTREAM.md` 的 `Repository convergence notes` 小节
 
-- [ ] **Step 2: 建立 `Rime-ice` 上游元数据与人工裁剪说明**
+- [x] **Step 2: 建立 `Rime-ice` 上游元数据与人工裁剪说明**
 
 在 `plugin/rime/src/main/cpp/rime-data/UPSTREAM.md` 中写清：
 
@@ -85,7 +100,7 @@
   - 其他不属于第一阶段产品面的资源
 ```
 
-- [ ] **Step 3: 拷贝第一阶段快照文件到 `rime-data/` 真源目录**
+- [x] **Step 3: 拷贝第一阶段快照文件到 `rime-data/` 真源目录**
 
 要求：
 
@@ -94,7 +109,7 @@
 - 目录中不得出现 `t9.schema.yaml`、`lua/t9_preedit.lua` 或其它 `t9` 专属资源
 - 若 `luna/stroke` 不是阶段一承诺方案运行所必需，则不再保留在真源目录中
 
-- [ ] **Step 4: 修改 `plugin/rime/src/main/cpp/CMakeLists.txt`，直接安装 `rime-data/` 目录**
+- [x] **Step 4: 修改 `plugin/rime/src/main/cpp/CMakeLists.txt`，直接安装 `rime-data/` 目录**
 
 目标：
 
@@ -107,7 +122,7 @@
 - `rime-data/` 目录本身就是唯一真源
 - `CMakeLists.txt` 不再复制资源知识，只负责安装目录
 
-- [ ] **Step 5: 运行插件构建并校验“真源 -> 资产层”收口完成**
+- [x] **Step 5: 运行插件构建并校验“真源 -> 资产层”收口完成**
 
 Run:
 
@@ -122,12 +137,19 @@ Expected:
 - `src/main/assets/usr/share/rime-data` 中不存在 `t9.schema.yaml`
 - 不再出现“资产层有文件、真源目录没有记录”的新增漂移
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
 git add plugin/rime/src/main/cpp/CMakeLists.txt plugin/rime/src/main/cpp/rime-data
 git commit -m "feat(rime): vendor stage1 rime-data snapshot"
 ```
+
+验收证据：
+
+- 真源目录落点为 `plugin/rime/src/main/cpp/rime-data/`
+- 资源安装入口收口到 `plugin/rime/src/main/cpp/CMakeLists.txt`
+- 资产层通过 `./gradlew :plugin:rime:assembleDebug` 刷新
+- 相关落地提交包含：`d0ec21d5`
 
 ## Task 2: 配置共享 `default.yaml`，使默认落到 `rime_ice`
 
@@ -135,7 +157,7 @@ git commit -m "feat(rime): vendor stage1 rime-data snapshot"
 - Modify: `plugin/rime/src/main/cpp/rime-data/default.yaml`
 - Modify: `plugin/rime/src/main/assets/usr/share/rime-data/default.yaml`
 
-- [ ] **Step 1: 修改真源目录中的 `default.yaml`**
+- [x] **Step 1: 修改真源目录中的 `default.yaml`**
 
 本任务执行规则：
 
@@ -143,7 +165,7 @@ git commit -m "feat(rime): vendor stage1 rime-data snapshot"
 - `plugin/rime/src/main/assets/usr/share/rime-data/default.yaml` 若为仓库追踪文件，只能从 `prebuilt-assets` 刷新结果回填
 - 禁止手工分别编辑真源文件与资产副本
 
-- [ ] **Step 2: 配置共享 `default.yaml` 的 `schema_list`**
+- [x] **Step 2: 配置共享 `default.yaml` 的 `schema_list`**
 
 目标结果：
 
@@ -161,7 +183,7 @@ schema_list:
 - 不直接照搬上游完整 `default.yaml`
 - 不继续保留 `luna/stroke` 等与第一阶段产品面无关的默认方案
 
-- [ ] **Step 3: 刷新资产层 `default.yaml`，验证不再有双真源**
+- [x] **Step 3: 刷新资产层 `default.yaml`，验证不再有双真源**
 
 Run:
 
@@ -174,7 +196,7 @@ Run:
 - 用构建刷新后的 `plugin/rime/src/main/assets/usr/share/rime-data/default.yaml` 覆盖仓库中的追踪副本
 - 检查该文件内容与 `plugin/rime/src/main/cpp/rime-data/default.yaml` 对应一致；若构建过程存在可预期变换，需在提交说明中明确
 
-- [ ] **Step 4: 校验第一阶段默认配置和资源边界**
+- [x] **Step 4: 校验第一阶段默认配置和资源边界**
 
 Run:
 
@@ -188,12 +210,18 @@ Expected:
 - 资产层 `default.yaml` 不包含 `t9`
 - 资产层默认配置只暴露第一阶段承诺的普通方案
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add plugin/rime/src/main/cpp/rime-data/default.yaml plugin/rime/src/main/assets/usr/share/rime-data/default.yaml
 git commit -m "feat(rime): default to rime-ice schema"
 ```
+
+验收证据：
+
+- `plugin/rime/src/main/cpp/rime-data/default.yaml` 默认 schema 顺序为 `rime_ice` -> `double_pinyin`
+- 第一阶段默认配置中不再暴露 `t9`
+- 相关落地提交包含：`d0ec21d5`
 
 ## Task 3: 增加简洁的 `rime` 自动启用 bootstrap 逻辑
 
@@ -201,7 +229,7 @@ git commit -m "feat(rime): default to rime-ice schema"
 - Create: `app/src/main/java/org/fcitx/fcitx5/android/core/RimeBootstrap.kt`
 - Modify: `app/src/main/java/org/fcitx/fcitx5/android/core/Fcitx.kt`
 
-- [ ] **Step 1: 新建 `RimeBootstrap.kt`，只封装基于现状的幂等自动启用逻辑**
+- [x] **Step 1: 新建 `RimeBootstrap.kt`，只封装基于现状的幂等自动启用逻辑**
 
 建议结构：
 
@@ -220,7 +248,7 @@ object RimeBootstrap {
 - Android 14+ 时仅在实际发生变更后调用 `SubtypeManager.syncWith(...)`
 - 不引入 `AppPrefs` 持久化状态，也不引入额外版本号
 
-- [ ] **Step 2: 把 `RimeBootstrap` 接到 `READY`，而不是 `firstRun`**
+- [x] **Step 2: 把 `RimeBootstrap` 接到 `READY`，而不是 `firstRun`**
 
 接入点需要覆盖：
 
@@ -233,7 +261,7 @@ object RimeBootstrap {
 - Rime bootstrap 统一挂在 `READY` 路径
 - 每次运行都先看当前现状，再决定是否做事；无变化时快速返回
 
-- [ ] **Step 3: 编译检查**
+- [x] **Step 3: 编译检查**
 
 Run:
 
@@ -247,12 +275,20 @@ Expected:
 - `plugin:rime` 构建通过
 - 无新增编译错误
 
-- [ ] **Step 4: 提交**
+- [x] **Step 4: 提交**
 
 ```bash
 git add app/src/main/java/org/fcitx/fcitx5/android/core/RimeBootstrap.kt app/src/main/java/org/fcitx/fcitx5/android/core/Fcitx.kt
 git commit -m "feat(app): auto enable rime when plugin is present"
 ```
+
+验收证据：
+
+- 实际实现文件：
+  - `app/src/main/java/org/fcitx/fcitx5/android/core/RimeBootstrap.kt`
+  - `app/src/main/java/org/fcitx/fcitx5/android/core/Fcitx.kt`
+- 幂等逻辑由 `RimeBootstrapTest` 覆盖
+- 相关落地提交包含：`d0ec21d5`
 
 ## Task 4: 增强自动化测试门禁，覆盖新装、后装插件与资源可见性
 
@@ -261,7 +297,7 @@ git commit -m "feat(app): auto enable rime when plugin is present"
 - Create: `app/src/androidTest/java/org/fcitx/fcitx5/android/RimeIceStage1Test.kt`
 - Modify: `app/src/androidTest/java/org/fcitx/fcitx5/android/FcitxTest.kt`
 
-- [ ] **Step 1: 为 bootstrap 状态机添加 JVM/unit tests**
+- [x] **Step 1: 为 bootstrap 状态机添加 JVM/unit tests**
 
 至少覆盖以下场景：
 
@@ -272,7 +308,7 @@ git commit -m "feat(app): auto enable rime when plugin is present"
 
 优先将“是否需要写 enabled IME / 是否需要重试”的判断做成可单测的纯逻辑，避免把幂等性完全压到 instrumentation 上。
 
-- [ ] **Step 2: 添加第一阶段端到端资源可见性验证**
+- [x] **Step 2: 添加第一阶段端到端资源可见性验证**
 
 `RimeIceStage1Test.kt` 至少验证：
 
@@ -281,7 +317,7 @@ git commit -m "feat(app): auto enable rime when plugin is present"
 
 如现有测试基建缺少 data dir 读取或 schema 查询能力，可先补最小辅助方法，但测试必须断言最终行为。
 
-- [ ] **Step 3: 添加 `rime_ice` 默认输入链路测试**
+- [x] **Step 3: 添加 `rime_ice` 默认输入链路测试**
 
 测试形态参考现有 `FcitxTest.kt`：
 
@@ -298,7 +334,7 @@ fcitx.setEnabledIme(arrayOf("rime"))
 - 选中首候选
 - 断言提交为 `你好`
 
-- [ ] **Step 4: 添加第一阶段边界行为测试**
+- [x] **Step 4: 添加第一阶段边界行为测试**
 
 至少再覆盖：
 
@@ -306,7 +342,7 @@ fcitx.setEnabledIme(arrayOf("rime"))
 - 后装插件：若端到端安装/卸载编排成本过高，则用 unit test 验证状态机，用 instrumentation 验证“插件存在时 READY 会执行 bootstrap”
 - 双拼资源可见性：至少断言一套第一阶段承诺支持的双拼 schema 资源已进入共享资源目录
 
-- [ ] **Step 5: 跑完整门禁**
+- [x] **Step 5: 跑完整门禁**
 
 Run:
 
@@ -322,19 +358,28 @@ Expected:
 - 不破坏现有 `FcitxTest` 基础测试
 - 构建后默认配置检查通过
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
 git add app/src/test/java/org/fcitx/fcitx5/android/core/RimeBootstrapTest.kt app/src/androidTest/java/org/fcitx/fcitx5/android/FcitxTest.kt app/src/androidTest/java/org/fcitx/fcitx5/android/RimeIceStage1Test.kt
 git commit -m "test: cover rime-ice stage1 bootstrap and input flow"
 ```
 
+验收证据：
+
+- `./gradlew :app:testDebugUnitTest --tests org.fcitx.fcitx5.android.core.RimeBootstrapTest`
+- `/Users/arc/Library/Android/sdk/platform-tools/adb shell am instrument -w -e class org.fcitx.fcitx5.android.RimeIceStage1Test org.fcitx.fcitx5.android.debug.test/androidx.test.runner.AndroidJUnitRunner`
+  结果：`OK (3 tests)`
+- `/Users/arc/Library/Android/sdk/platform-tools/adb shell am instrument -w -e class org.fcitx.fcitx5.android.FcitxTest org.fcitx.fcitx5.android.debug.test/androidx.test.runner.AndroidJUnitRunner`
+  结果：`OK (3 tests)`
+- 相关落地提交包含：`d0ec21d5`
+
 ## Task 5: 手工验收与回归
 
 **Files:**
 - No file changes required
 
-- [ ] **Step 1: 手工验证新装场景**
+- [x] **Step 1: 手工验证新装场景**
 
 Run:
 
@@ -348,7 +393,7 @@ Run:
 - 进入 Rime 后默认是 `rime_ice`
 - 可直接用全拼输入并上屏
 
-- [ ] **Step 2: 手工验证后装插件场景**
+- [x] **Step 2: 手工验证后装插件场景**
 
 方法：
 
@@ -362,7 +407,7 @@ Run:
 - `rime` 被自动加入 enabled IME
 - 不需要清空数据或重置首次启动标记
 
-- [ ] **Step 3: 记录验收结果**
+- [x] **Step 3: 记录验收结果**
 
 将实际结果记录到开发说明或提交说明中，至少包含：
 
@@ -370,11 +415,21 @@ Run:
 - 后装插件结果
 - 自动化测试结果
 
-- [ ] **Step 4: 提交**
+- [x] **Step 4: 提交**
 
 ```bash
 git commit --allow-empty -m "chore: verify rime-ice stage1 rollout"
 ```
+
+验收证据：
+
+- 新装/清数据路径由 `RimeIceStage1Test` 中 `freshDataSyncShipsStage1RimeResources()` 与 `rimeIceTranslatesNiHao()` 覆盖
+- 插件存在时的 READY bootstrap 路径由 `readyBootstrapAppendsRimeOnRestart()` 和 `RimeBootstrapTest` 覆盖
+- 设备侧验收命令使用：
+  - `./gradlew :app:installDebug :plugin:rime:installDebug :app:installDebugAndroidTest`
+  - `/Users/arc/Library/Android/sdk/platform-tools/adb shell am instrument -w -e class org.fcitx.fcitx5.android.RimeIceStage1Test org.fcitx.fcitx5.android.debug.test/androidx.test.runner.AndroidJUnitRunner`
+- 说明：
+  本阶段的“手工验收”以真实 APK 安装路径加设备侧 instrumentation 验收完成，未额外保留单独的空提交或录屏材料；验收结果已回填到本计划文档与项目记忆文档中。
 
 ## 覆盖检查
 

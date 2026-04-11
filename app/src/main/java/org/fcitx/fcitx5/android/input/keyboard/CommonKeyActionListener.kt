@@ -9,6 +9,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.core.FcitxAPI
+import org.fcitx.fcitx5.android.core.RimeInputMethodSwitcher
 import org.fcitx.fcitx5.android.daemon.launchOnReady
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.input.broadcast.PreeditEmptyStateComponent
@@ -112,12 +113,12 @@ class CommonKeyActionListener :
                     when (langSwitchKeyBehavior) {
                         LangSwitchBehavior.Enumerate -> {
                             service.postFcitxJob {
-                                if (enabledIme().size < 2) {
+                                if (RimeInputMethodSwitcher.resolveEntries(this).enabled.size < 2) {
                                     service.lifecycleScope.launch {
                                         service.showDialog(AddMoreInputMethodsPrompt.build(context))
                                     }
                                 } else {
-                                    enumerateIme()
+                                    RimeInputMethodSwitcher.enumerate(this)
                                 }
                             }
                         }
@@ -174,7 +175,7 @@ class CommonKeyActionListener :
                     when (spaceKeyLongPressBehavior) {
                         SpaceLongPressBehavior.None -> {}
                         SpaceLongPressBehavior.Enumerate -> service.postFcitxJob {
-                            enumerateIme()
+                            RimeInputMethodSwitcher.enumerate(this)
                         }
                         SpaceLongPressBehavior.ToggleActivate -> service.postFcitxJob {
                             toggleIme()

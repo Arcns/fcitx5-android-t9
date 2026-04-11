@@ -6,6 +6,11 @@
 package org.fcitx.fcitx5.android.input.candidates
 
 import android.content.Context
+import android.text.style.RelativeSizeSpan
+import androidx.core.text.buildSpannedString
+import androidx.core.text.color
+import androidx.core.text.inSpans
+import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.AutoScaleTextView
 import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView
@@ -18,7 +23,7 @@ import splitties.views.dsl.core.view
 import splitties.views.dsl.core.wrapContent
 import splitties.views.gravityCenter
 
-class CandidateItemUi(override val ctx: Context, theme: Theme) : Ui {
+class CandidateItemUi(override val ctx: Context, private val theme: Theme) : Ui {
 
     val text = view(::AutoScaleTextView) {
         scaleMode = AutoScaleTextView.Mode.Proportional
@@ -39,5 +44,20 @@ class CandidateItemUi(override val ctx: Context, theme: Theme) : Ui {
         add(text, lParams(wrapContent, matchParent) {
             gravity = gravityCenter
         })
+    }
+
+    fun update(candidate: FcitxEvent.Candidate, active: Boolean = false) {
+        val fg = if (active) theme.genericActiveForegroundColor else theme.candidateTextColor
+        val altFg = if (active) theme.genericActiveForegroundColor else theme.candidateCommentColor
+        text.text = buildSpannedString {
+            color(fg) { append(candidate.text) }
+            if (candidate.comment.isNotBlank()) {
+                append(" ")
+                inSpans(RelativeSizeSpan(0.7f)) {
+                    color(altFg) { append(candidate.comment) }
+                }
+            }
+        }
+        text.setTextColor(fg)
     }
 }

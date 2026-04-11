@@ -9,6 +9,7 @@ import android.content.res.Configuration
 import android.graphics.drawable.ShapeDrawable
 import android.graphics.drawable.shapes.RectShape
 import android.widget.PopupMenu
+import android.view.inputmethod.EditorInfo
 import androidx.core.text.bold
 import androidx.core.text.buildSpannedString
 import androidx.core.text.color
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.daemon.launchOnReady
 import org.fcitx.fcitx5.android.data.InputFeedbacks
@@ -66,6 +68,7 @@ class HorizontalCandidateComponent :
 
     private var layoutMinWidth = 0
     private var layoutFlexGrow = 1f
+    private var usePagedCandidates = false
 
     /**
      * (for [HorizontalCandidateMode.AutoFillWidth] only)
@@ -175,6 +178,11 @@ class HorizontalCandidateComponent :
         }
     }
 
+    override fun onStartInput(info: EditorInfo, capFlags: CapabilityFlags) {
+        usePagedCandidates = false
+        adapter.updateCandidates(emptyArray<FcitxEvent.Candidate>(), -1)
+    }
+
     override fun onCandidateUpdate(data: FcitxEvent.CandidateListEvent.Data) {
         val candidates = data.candidates
         val total = data.total
@@ -198,8 +206,48 @@ class HorizontalCandidateComponent :
                 secondLayoutPassNeeded = false
             }
         }
-        adapter.updateCandidates(candidates, total)
+        if (usePagedCandidates) {
+            if (candidates.isEmpty()) {
+                adapter.updateCandidates(emptyArray<FcitxEvent.Candidate>(), total)
+            } else {
+                adapter.updateCandidates(adapter.candidates, total)
+            }
+        } else {
+            adapter.updateCandidates(
+                candidates.map { FcitxEvent.Candidate("", it, "") }.toTypedArray(),
+                total
+            )
+        }
         // not sure why empty candidates won't trigger `FlexboxLayoutManager#onLayoutCompleted()`
+        if (candidates.isEmpty()) {
+            refreshExpanded(0)
+        }
+    }
+
+    override fun onPagedCandidateUpdate(data: FcitxEvent.PagedCandidateEvent.Data) {
+        usePagedCandidates = true
+        val candidates = data.candidates
+        val maxSpanCount = maxSpanCountPref.getValue()
+        when (fillStyle) {
+            NeverFillWidth -> {
+                layoutMinWidth = 0
+                layoutFlexGrow = 0f
+                secondLayoutPassNeeded = false
+            }
+            AutoFillWidth -> {
+                layoutMinWidth = view.width / maxSpanCount - dividerDrawable.intrinsicWidth
+                layoutFlexGrow = if (candidates.size < maxSpanCount) 0f else 1f
+                secondLayoutPassNeeded = candidates.size < maxSpanCount
+                secondLayoutPassDone = false
+            }
+            AlwaysFillWidth -> {
+                layoutMinWidth = 0
+                layoutFlexGrow = 1f
+                secondLayoutPassNeeded = false
+            }
+        }
+        val total = if (adapter.total > 0) adapter.total else candidates.size
+        adapter.updateCandidates(candidates, total)
         if (candidates.isEmpty()) {
             refreshExpanded(0)
         }

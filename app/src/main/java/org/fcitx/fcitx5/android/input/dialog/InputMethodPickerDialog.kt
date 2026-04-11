@@ -11,6 +11,7 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.FcitxAPI
+import org.fcitx.fcitx5.android.core.RimeInputMethodSwitcher
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
 import org.fcitx.fcitx5.android.utils.AppUtil
 import splitties.dimensions.dp
@@ -27,10 +28,9 @@ object InputMethodPickerDialog {
         service: FcitxInputMethodService,
         context: Context
     ): AlertDialog {
-        val entries = InputMethodData.resolve(fcitx, service)
-        val enabledIM = fcitx.inputMethodEntryCached.uniqueName
-        val enabledIndex = entries.indexOfFirst { it.uniqueName == enabledIM }
-        val dividerIndex = entries.indexOfFirst { it.ime }
+        val resolved = InputMethodData.resolve(fcitx, service)
+        val enabledIndex = resolved.entries.indexOfFirst { it.uniqueName == resolved.currentUniqueName }
+        val dividerIndex = resolved.entries.indexOfFirst { it.ime }
         lateinit var dialog: AlertDialog
         dialog = AlertDialog.Builder(context)
             .setTitle(R.string.choose_input_method)
@@ -41,10 +41,12 @@ object InputMethodPickerDialog {
                 // https://android.googlesource.com/platform/frameworks/base.git/+/refs/tags/android-11.0.0_r48/core/res/res/layout/alert_dialog_title_material.xml#58
                 topPadding = dp(8) // android.R.dimen.dialog_title_divider_material
                 layoutManager = verticalLayoutManager()
-                adapter = InputMethodListAdapter(entries, enabledIndex) {
+                adapter = InputMethodListAdapter(resolved.entries, enabledIndex) {
                     val (uniqueName, _, ime) = it
                     if (ime) service.switchInputMethod(uniqueName)
-                    else service.lifecycleScope.launch { fcitx.activateIme(uniqueName) }
+                    else service.lifecycleScope.launch {
+                        RimeInputMethodSwitcher.activateSelection(fcitx, uniqueName)
+                    }
                     dialog.dismiss()
                 }
                 styledDrawable(android.R.attr.dividerHorizontal)?.let {

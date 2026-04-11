@@ -6,6 +6,7 @@ package org.fcitx.fcitx5.android.input.dialog
 
 import android.content.Context
 import org.fcitx.fcitx5.android.core.FcitxAPI
+import org.fcitx.fcitx5.android.core.RimeInputMethodSwitcher
 import org.fcitx.fcitx5.android.utils.inputMethodManager
 
 data class InputMethodData(
@@ -13,9 +14,15 @@ data class InputMethodData(
     val name: String,
     val ime: Boolean
 ) {
+    data class Resolved(
+        val entries: List<InputMethodData>,
+        val currentUniqueName: String
+    )
+
     companion object {
-        suspend fun resolve(fcitx: FcitxAPI, context: Context): List<InputMethodData> {
-            val enabled = fcitx.enabledIme()
+        suspend fun resolve(fcitx: FcitxAPI, context: Context): Resolved {
+            val switcherState = RimeInputMethodSwitcher.resolveEntries(fcitx)
+            val enabled = switcherState.enabled
                 .map { InputMethodData(it.uniqueName, it.displayName, false) }
                 .toMutableList()
             enabled += context.inputMethodManager.enabledInputMethodList
@@ -24,7 +31,10 @@ data class InputMethodData(
                     val label = it.loadLabel(context.packageManager).toString()
                     InputMethodData(it.id, label, true)
                 }
-            return enabled.toList()
+            return Resolved(
+                entries = enabled.toList(),
+                currentUniqueName = switcherState.currentUniqueName
+            )
         }
     }
 }

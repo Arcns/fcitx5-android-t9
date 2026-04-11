@@ -7,7 +7,9 @@ package org.fcitx.fcitx5.android.core
 import android.content.Context
 import androidx.annotation.Keep
 import androidx.core.content.ContextCompat
+import java.io.File
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
@@ -50,10 +52,129 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
     override var inputPanelCached = FcitxEvent.InputPanelEvent.Data()
         private set
 
+    private var lastKnownRimeSchemaId = ""
+
     // TODO: custom log rule
     override fun setLogRule(verbose: Boolean) {
         setupLogStream(verbose)
     }
+
+    private fun parseYamlScalar(line: String): String {
+        val raw = line.substringAfter(':', "").trim()
+        if (raw.isEmpty()) return ""
+        val value = buildString {
+            var inSingleQuote = false
+            var inDoubleQuote = false
+            for (ch in raw) {
+                when {
+                    ch == '\'' && !inDoubleQuote -> {
+                        inSingleQuote = !inSingleQuote
+                        append(ch)
+                    }
+                    ch == '"' && !inSingleQuote -> {
+                        inDoubleQuote = !inDoubleQuote
+                        append(ch)
+                    }
+                    ch == '#' && !inSingleQuote && !inDoubleQuote -> return@buildString
+                    else -> append(ch)
+                }
+            }
+        }.trim()
+        return if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith('\'') && value.endsWith('\''))) {
+            value.substring(1, value.length - 1)
+        } else {
+            value
+        }
+    }
+
+    private fun rimeDataDir() = File(DataManager.dataDir, "usr/share/rime-data")
+
+    private fun rimeSchemaMappings(): Map<String, String> {
+        val root = rimeDataDir()
+        val files = root.listFiles { file -> file.isFile && file.name.endsWith(".schema.yaml") } ?: return emptyMap()
+        return buildMap {
+            files.forEach { file ->
+                var schemaId: String? = null
+                var schemaName: String? = null
+                var inSchemaBlock = false
+                var schemaIndent = -1
+                file.useLines { lines ->
+                    lines.forEach { line ->
+                        val trimmed = line.trim()
+                        if (trimmed.isEmpty() || trimmed.startsWith('#')) return@forEach
+                        val indent = line.indexOfFirst { !it.isWhitespace() }.let { if (it >= 0) it else 0 }
+                        if (!inSchemaBlock) {
+                            if (trimmed == "schema:") {
+                                inSchemaBlock = true
+                                schemaIndent = indent
+                            }
+                            return@forEach
+                        }
+                        if (indent <= schemaIndent && ':' in trimmed) return@forEach
+                        when {
+                            schemaId == null && trimmed.startsWith("schema_id:") ->
+                                schemaId = parseYamlScalar(trimmed)
+                            schemaName == null && trimmed.startsWith("name:") ->
+                                schemaName = parseYamlScalar(trimmed)
+                        }
+                    }
+                }
+                if (!schemaId.isNullOrBlank() && !schemaName.isNullOrBlank()) {
+                    put(schemaName.orEmpty(), schemaId.orEmpty())
+                }
+            }
+        }
+    }
+
+    private fun defaultRimeSchemaId(): String {
+        val defaultYaml = File(rimeDataDir(), "default.yaml")
+        if (!defaultYaml.isFile) return ""
+        var inSchemaList = false
+        var schemaListIndent = -1
+        defaultYaml.useLines { lines ->
+            lines.forEach { line ->
+                val trimmed = line.trim()
+                if (trimmed.isEmpty() || trimmed.startsWith('#')) return@forEach
+                val indent = line.indexOfFirst { !it.isWhitespace() }.let { if (it >= 0) it else 0 }
+                if (!inSchemaList) {
+                    when {
+                        trimmed == "schema_list:" -> {
+                            inSchemaList = true
+                            schemaListIndent = indent
+                        }
+                        trimmed.startsWith("schema:") -> return parseYamlScalar(trimmed)
+                    }
+                    return@forEach
+                }
+                if (indent <= schemaListIndent && !trimmed.startsWith("- schema:")) return@forEach
+                if (trimmed.startsWith("- schema:")) {
+                    return parseYamlScalar(trimmed.removePrefix("- ").trim())
+                }
+            }
+        }
+        return ""
+    }
+
+    private fun findSchemaActionId(actions: Array<Action>, schemaDisplayName: String): Int? {
+        actions.forEach { action ->
+            if (action.shortText == schemaDisplayName || action.longText == schemaDisplayName || action.name == schemaDisplayName) {
+                return action.id
+            }
+            val nested = action.menu?.let { findSchemaActionId(it, schemaDisplayName) }
+            if (nested != null) return nested
+        }
+        return null
+    }
+
+    private fun schemaIdFromStatusActions(actions: Array<Action>): String? =
+        actions.firstNotNullOfOrNull { action ->
+            val name = action.name
+            if (!name.startsWith("fcitx-rime-")) return@firstNotNullOfOrNull null
+            when (name) {
+                "fcitx-rime-im", "fcitx-rime-separator", "fcitx-rime-deploy", "fcitx-rime-sync" -> null
+                else -> name.removePrefix("fcitx-rime-").substringBefore('-').ifBlank { null }
+            }
+        }
 
     // the computation is delayed to the first call of [getAddonReverseDependencies]
     private var addonGraph: ImmutableGraph<String, FcitxAPI.AddonDep>? = null
@@ -122,6 +243,45 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
 
     override suspend fun currentIme() =
         withFcitxContext { inputMethodStatus() ?: inputMethodEntryCached }
+
+    override suspend fun currentSchema(): String {
+        val ime = currentIme()
+        if (ime.uniqueName != "rime") return ""
+        if (ime.subMode.name.isNotBlank()) {
+            val schemaId = rimeSchemaMappings()[ime.subMode.name] ?: ime.subMode.name
+            lastKnownRimeSchemaId = schemaId
+            return schemaId
+        }
+        schemaIdFromStatusActions(statusArea())?.let {
+            lastKnownRimeSchemaId = it
+            return it
+        }
+        if (lastKnownRimeSchemaId.isNotBlank()) {
+            return lastKnownRimeSchemaId
+        }
+        return defaultRimeSchemaId().also { lastKnownRimeSchemaId = it }
+    }
+
+    override suspend fun setSchema(schemaId: String) {
+        if (schemaId.isBlank()) return
+        val targetSchemaName = rimeSchemaMappings().entries.firstOrNull { it.value == schemaId }?.key ?: schemaId
+        repeat(100) {
+            val ime = currentIme()
+            if (ime.uniqueName == "rime") {
+                val actions = statusArea()
+                if (ime.subMode.name == targetSchemaName || schemaIdFromStatusActions(actions) == schemaId) {
+                    lastKnownRimeSchemaId = schemaId
+                    return
+                }
+                findSchemaActionId(actions, targetSchemaName)?.let { actionId ->
+                    activateAction(actionId)
+                }
+                lastKnownRimeSchemaId = schemaId
+            }
+            delay(100)
+        }
+        lastKnownRimeSchemaId = schemaId
+    }
 
     override suspend fun getGlobalConfig() = withFcitxContext {
         getFcitxGlobalConfig() ?: RawConfig()
@@ -295,6 +455,12 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
 
         @JvmStatic
         external fun setInputMethod(ime: String)
+
+        @JvmStatic
+        external fun currentSchemaId(): String
+
+        @JvmStatic
+        external fun setSchemaId(schemaId: String)
 
         @JvmStatic
         external fun availableInputMethods(): Array<InputMethodEntry>?

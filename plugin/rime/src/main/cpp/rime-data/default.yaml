@@ -6,6 +6,7 @@ config_version: '0.40'
 schema_list:
   - schema: rime_ice
   - schema: double_pinyin
+  - schema: t9
 
 switcher:
   caption: 〔方案選單〕

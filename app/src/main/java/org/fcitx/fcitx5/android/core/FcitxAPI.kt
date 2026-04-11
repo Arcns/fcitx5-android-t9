@@ -68,6 +68,10 @@ interface FcitxAPI {
 
     suspend fun currentIme(): InputMethodEntry
 
+    suspend fun currentSchema(): String
+
+    suspend fun setSchema(schemaId: String)
+
     suspend fun getGlobalConfig(): RawConfig
 
     suspend fun setGlobalConfig(config: RawConfig)

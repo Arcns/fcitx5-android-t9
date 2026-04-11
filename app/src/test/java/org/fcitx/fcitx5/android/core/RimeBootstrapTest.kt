@@ -15,7 +15,8 @@ class RimeBootstrapTest {
     fun appendRimeWhenAvailableAndMissing() {
         val result = RimeBootstrap.planEnabledIme(
             availableIme = listOf("pinyin", "rime"),
-            enabledIme = listOf("pinyin", "wbx")
+            enabledIme = listOf("pinyin", "wbx"),
+            wantsRime = true
         )
 
         assertTrue(result.changed)
@@ -26,7 +27,8 @@ class RimeBootstrapTest {
     fun keepOrderWhenRimeAlreadyEnabled() {
         val result = RimeBootstrap.planEnabledIme(
             availableIme = listOf("pinyin", "rime"),
-            enabledIme = listOf("wbx", "rime", "pinyin")
+            enabledIme = listOf("wbx", "rime", "pinyin"),
+            wantsRime = true
         )
 
         assertFalse(result.changed)
@@ -37,7 +39,8 @@ class RimeBootstrapTest {
     fun ignoreMissingRime() {
         val result = RimeBootstrap.planEnabledIme(
             availableIme = listOf("pinyin", "wbx"),
-            enabledIme = listOf("pinyin", "wbx")
+            enabledIme = listOf("pinyin", "wbx"),
+            wantsRime = true
         )
 
         assertFalse(result.changed)
@@ -48,15 +51,29 @@ class RimeBootstrapTest {
     fun remainIdempotentAcrossRepeatedApplications() {
         val first = RimeBootstrap.planEnabledIme(
             availableIme = listOf("pinyin", "rime"),
-            enabledIme = listOf("pinyin")
+            enabledIme = listOf("pinyin"),
+            wantsRime = true
         )
         val second = RimeBootstrap.planEnabledIme(
             availableIme = listOf("pinyin", "rime"),
-            enabledIme = first.enabledIme
+            enabledIme = first.enabledIme,
+            wantsRime = true
         )
 
         assertTrue(first.changed)
         assertFalse(second.changed)
         assertEquals(first.enabledIme, second.enabledIme)
+    }
+
+    @Test
+    fun removeRimeWhenNeitherRimeEntryIsWanted() {
+        val result = RimeBootstrap.planEnabledIme(
+            availableIme = listOf("pinyin", "rime"),
+            enabledIme = listOf("pinyin", "rime"),
+            wantsRime = false
+        )
+
+        assertTrue(result.changed)
+        assertEquals(listOf("pinyin"), result.enabledIme)
     }
 }

@@ -6,8 +6,12 @@ package org.fcitx.fcitx5.android.ui.main.settings.im
 
 import android.os.Build
 import android.view.View
+import java.io.File
+import org.fcitx.fcitx5.android.core.RimeInputMethodEntries
 import org.fcitx.fcitx5.android.core.InputMethodEntry
 import org.fcitx.fcitx5.android.core.SubtypeManager
+import org.fcitx.fcitx5.android.core.data.DataManager
+import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.daemon.launchOnReady
 import org.fcitx.fcitx5.android.ui.common.BaseDynamicListUi
 import org.fcitx.fcitx5.android.ui.common.DynamicListUi
@@ -18,10 +22,18 @@ import org.fcitx.fcitx5.android.utils.navigateWithAnim
 
 class InputMethodListFragment : ProgressFragment(), OnItemChangedListener<InputMethodEntry> {
 
+    private val prefs by lazy { AppPrefs.getInstance().internal }
+
+    private fun isT9Available() =
+        File(DataManager.dataDir, "usr/share/rime-data/t9.schema.yaml").isFile
+
     private fun updateIMState() {
         if (isInitialized) {
+            val selection = RimeInputMethodEntries.collapseFromSettings(ui.entries)
+            prefs.rimeInputMethodEnabled.setValue(selection.rimeEnabled)
+            prefs.rimeT9InputMethodEnabled.setValue(selection.rimeT9Enabled)
             fcitx.launchOnReady { f ->
-                f.setEnabledIme(ui.entries.map { it.uniqueName }.toTypedArray())
+                f.setEnabledIme(selection.engineEnabledIme.toTypedArray())
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     SubtypeManager.syncWith(f.enabledIme())
                 }
@@ -32,18 +44,32 @@ class InputMethodListFragment : ProgressFragment(), OnItemChangedListener<InputM
     private lateinit var ui: BaseDynamicListUi<InputMethodEntry>
 
     override suspend fun initialize(): View {
-        val available = fcitx.runOnReady { availableIme().toSet() }
+        val available = fcitx.runOnReady { availableIme().toList() }
         val initialEnabled = fcitx.runOnReady { enabledIme().toList() }
+        val settingsEntries = RimeInputMethodEntries.expandForSettings(
+            available = available,
+            enabled = initialEnabled,
+            rimeEnabled = prefs.rimeInputMethodEnabled.getValue(),
+            t9Enabled = prefs.rimeT9InputMethodEnabled.getValue(),
+            t9Available = isT9Available(),
+            t9DisplayName = available.firstOrNull { it.uniqueName == RimeInputMethodEntries.Rime }
+                ?.displayName
+                ?.let(RimeInputMethodEntries::defaultT9DisplayName)
+                ?: "Rime T9"
+        )
         ui = requireContext().DynamicListUi(
             mode = BaseDynamicListUi.Mode.ChooseOne {
-                (available - entries.toSet()).toTypedArray()
+                (settingsEntries.available - entries.toSet()).toTypedArray()
             },
-            initialEntries = initialEnabled,
+            initialEntries = settingsEntries.enabled,
             enableOrder = true,
             initSettingsButton = { entry ->
                 setOnClickListener {
                     navigateWithAnim(
-                        SettingsRoute.InputMethodConfig(entry.displayName, entry.uniqueName),
+                        SettingsRoute.InputMethodConfig(
+                            entry.displayName,
+                            RimeInputMethodEntries.configTargetUniqueName(entry)
+                        ),
                     )
                 }
             },

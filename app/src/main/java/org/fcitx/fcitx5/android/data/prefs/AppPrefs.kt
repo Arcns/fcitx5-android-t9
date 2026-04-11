@@ -35,6 +35,9 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val pid = int("pid", 0)
         val editorInfoInspector = bool("editor_info_inspector", false)
         val needNotifications = bool("need_notifications", true)
+        val rimeInputMethodEnabled = bool("rime_input_method_enabled", true)
+        val rimeT9InputMethodEnabled = bool("rime_t9_input_method_enabled", true)
+        val rimePreviousNonT9SchemaId = string("rime_previous_non_t9_schema_id", "")
     }
 
     inner class Advanced : ManagedPreferenceCategory(R.string.advanced, sharedPreferences) {

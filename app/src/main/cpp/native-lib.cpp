@@ -4,11 +4,14 @@
  */
 #include <jni.h>
 
+#include <cstdint>
 #include <sys/stat.h>
 
-#include <memory>
-#include <future>
+#include <filesystem>
 #include <fstream>
+#include <future>
+#include <memory>
+#include <unordered_map>
 
 #include <android/log.h>
 
@@ -46,6 +49,199 @@
 #include "nativestreambuf.h"
 #include "helper-types.h"
 #include "object-conversion.h"
+
+namespace {
+
+namespace fs = std::filesystem;
+
+std::string trimAscii(std::string_view value) {
+    const auto begin = value.find_first_not_of(" \t\r\n");
+    if (begin == std::string_view::npos) {
+        return "";
+    }
+    const auto end = value.find_last_not_of(" \t\r\n");
+    return std::string(value.substr(begin, end - begin + 1));
+}
+
+std::string parseYamlScalar(std::string_view line) {
+    const auto colon = line.find(':');
+    if (colon == std::string_view::npos) {
+        return "";
+    }
+    const auto rawValue = trimAscii(line.substr(colon + 1));
+    if (rawValue.empty()) {
+        return "";
+    }
+    bool inSingleQuote = false;
+    bool inDoubleQuote = false;
+    size_t commentStart = std::string::npos;
+    for (size_t i = 0; i < rawValue.size(); ++i) {
+        const auto ch = rawValue[i];
+        if (ch == '\'' && !inDoubleQuote) {
+            inSingleQuote = !inSingleQuote;
+        } else if (ch == '"' && !inSingleQuote) {
+            inDoubleQuote = !inDoubleQuote;
+        } else if (ch == '#' && !inSingleQuote && !inDoubleQuote) {
+            commentStart = i;
+            break;
+        }
+    }
+    auto value = trimAscii(rawValue.substr(0, commentStart));
+    if (value.size() >= 2 &&
+        ((value.front() == '"' && value.back() == '"') ||
+         (value.front() == '\'' && value.back() == '\''))) {
+        value = value.substr(1, value.size() - 2);
+    }
+    return value;
+}
+
+int leadingAsciiWhitespace(std::string_view value) {
+    int indent = 0;
+    for (const auto ch : value) {
+        if (ch == ' ' || ch == '\t') {
+            indent++;
+        } else {
+            break;
+        }
+    }
+    return indent;
+}
+
+bool parseSchemaMetadata(const fs::path &path, std::string &schemaId, std::string &schemaName) {
+    std::ifstream input(path);
+    if (!input.is_open()) {
+        return false;
+    }
+    std::string line;
+    bool inSchemaBlock = false;
+    int schemaIndent = -1;
+    while (std::getline(input, line)) {
+        const auto trimmed = trimAscii(line);
+        if (trimmed.empty() || trimmed.front() == '#') {
+            continue;
+        }
+        const auto indent = leadingAsciiWhitespace(line);
+        if (!inSchemaBlock) {
+            if (trimmed == "schema:") {
+                inSchemaBlock = true;
+                schemaIndent = indent;
+            }
+            continue;
+        }
+        if (indent <= schemaIndent && trimmed.find(':') != std::string::npos) {
+            break;
+        }
+        if (schemaId.empty() && trimmed.rfind("schema_id:", 0) == 0) {
+            schemaId = parseYamlScalar(trimmed);
+        } else if (schemaName.empty() && trimmed.rfind("name:", 0) == 0) {
+            schemaName = parseYamlScalar(trimmed);
+        }
+        if (!schemaId.empty() && !schemaName.empty()) {
+            return true;
+        }
+    }
+    return !schemaId.empty() && !schemaName.empty();
+}
+
+std::vector<fs::path> rimeDataRoots() {
+    std::vector<fs::path> roots;
+    if (const auto *dataHome = getenv("FCITX_DATA_HOME")) {
+        roots.emplace_back(fs::path(dataHome) / "rime-data");
+    }
+    if (const auto *dataDirs = getenv("XDG_DATA_DIRS")) {
+        for (const auto &dir : fcitx::stringutils::split(dataDirs, ":")) {
+            if (!dir.empty()) {
+                roots.emplace_back(fs::path(dir) / "rime-data");
+            }
+        }
+    }
+    return roots;
+}
+
+std::unordered_map<std::string, std::string> schemaNameToIdMap() {
+    std::unordered_map<std::string, std::string> mappings;
+    std::error_code ec;
+    for (const auto &root : rimeDataRoots()) {
+        if (!fs::exists(root, ec) || !fs::is_directory(root, ec)) {
+            continue;
+        }
+        for (const auto &entry : fs::directory_iterator(root, ec)) {
+            if (ec || !entry.is_regular_file()) {
+                continue;
+            }
+            const auto filename = entry.path().filename().string();
+            if (!filename.ends_with(".schema.yaml")) {
+                continue;
+            }
+            std::string schemaId;
+            std::string schemaName;
+            if (!parseSchemaMetadata(entry.path(), schemaId, schemaName)) {
+                continue;
+            }
+            mappings.try_emplace(schemaName, schemaId);
+        }
+    }
+    return mappings;
+}
+
+std::string schemaIdForDisplayName(const std::string &schemaName) {
+    const auto mappings = schemaNameToIdMap();
+    if (const auto iter = mappings.find(schemaName); iter != mappings.end()) {
+        return iter->second;
+    }
+    return "";
+}
+
+std::string schemaDisplayNameForId(const std::string &schemaId) {
+    for (const auto &[schemaName, mappedId] : schemaNameToIdMap()) {
+        if (mappedId == schemaId) {
+            return schemaName;
+        }
+    }
+    return "";
+}
+
+int findSchemaActionId(const std::vector<ActionEntity> &actions, const std::string &schemaName) {
+    for (const auto &action : actions) {
+        if (action.shortText == schemaName || action.longText == schemaName || action.name == schemaName) {
+            return action.id;
+        }
+        if (action.menu.has_value()) {
+            const auto nestedId = findSchemaActionId(*action.menu, schemaName);
+            if (nestedId >= 0) {
+                return nestedId;
+            }
+        }
+    }
+    return -1;
+}
+
+std::string defaultRimeSchemaId() {
+    std::error_code ec;
+    for (const auto &root : rimeDataRoots()) {
+        const auto defaultYaml = root / "default.yaml";
+        if (!fs::exists(defaultYaml, ec) || !fs::is_regular_file(defaultYaml, ec)) {
+            continue;
+        }
+        std::ifstream input(defaultYaml);
+        if (!input.is_open()) {
+            continue;
+        }
+        std::string line;
+        while (std::getline(input, line)) {
+            const auto trimmed = trimAscii(line);
+            if (trimmed.empty() || trimmed.front() == '#') {
+                continue;
+            }
+            if (trimmed.rfind("schema:", 0) == 0) {
+                return parseYamlScalar(trimmed);
+            }
+        }
+    }
+    return "";
+}
+
+} // namespace
 
 
 class Fcitx {
@@ -164,6 +360,46 @@ public:
         // this method remembers input method for each InputContext,
         // while Instance::setCurrentInputMethod(std::string) doesn't
         p_instance->setCurrentInputMethod(ic, ime, true);
+    }
+
+    std::string currentSchema() {
+        auto status = inputMethodStatus();
+        if (!status || status->uniqueName != "rime") {
+            return "";
+        }
+        if (status->subMode.empty() || status->subMode == "Latin Mode" || status->subMode == "\xe2\x8c\x9b") {
+            if (!lastKnownRimeSchema_.empty()) {
+                return lastKnownRimeSchema_;
+            }
+            lastKnownRimeSchema_ = defaultRimeSchemaId();
+            return lastKnownRimeSchema_;
+        }
+        const auto schemaId = schemaIdForDisplayName(status->subMode);
+        lastKnownRimeSchema_ = schemaId.empty() ? status->subMode : schemaId;
+        return lastKnownRimeSchema_;
+    }
+
+    void setSchema(const std::string &schema) {
+        if (schema.empty()) {
+            return;
+        }
+        auto status = inputMethodStatus();
+        if (!status || status->uniqueName != "rime") {
+            return;
+        }
+        auto targetSchemaName = schemaDisplayNameForId(schema);
+        if (targetSchemaName.empty()) {
+            targetSchemaName = schema;
+        }
+        if (status->subMode == targetSchemaName) {
+            lastKnownRimeSchema_ = schema;
+            return;
+        }
+        const auto actionId = findSchemaActionId(statusAreaActions(), targetSchemaName);
+        if (actionId >= 0) {
+            activateAction(actionId);
+            lastKnownRimeSchema_ = schema;
+        }
     }
 
     std::vector<const fcitx::InputMethodEntry *> availableInputMethods() {
@@ -462,6 +698,7 @@ private:
     fcitx::AddonInstance *p_quickphrase = nullptr;
     fcitx::AddonInstance *p_unicode = nullptr;
     fcitx::AddonInstance *p_clipboard = nullptr;
+    std::string lastKnownRimeSchema_;
 
     void resetGlobalPointers() {
         p_instance.reset();
@@ -470,6 +707,7 @@ private:
         p_quickphrase = nullptr;
         p_unicode = nullptr;
         p_clipboard = nullptr;
+        lastKnownRimeSchema_.clear();
     }
 };
 
@@ -847,6 +1085,20 @@ JNIEXPORT void JNICALL
 Java_org_fcitx_fcitx5_android_core_Fcitx_setInputMethod(JNIEnv *env, jclass clazz, jstring ime) {
     RETURN_IF_NOT_RUNNING
     Fcitx::Instance().setInputMethod(CString(env, ime));
+}
+
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_org_fcitx_fcitx5_android_core_Fcitx_currentSchemaId(JNIEnv *env, jclass clazz) {
+    RETURN_VALUE_IF_NOT_RUNNING(env->NewStringUTF(""))
+    return env->NewStringUTF(Fcitx::Instance().currentSchema().c_str());
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_org_fcitx_fcitx5_android_core_Fcitx_setSchemaId(JNIEnv *env, jclass clazz, jstring schema_id) {
+    RETURN_IF_NOT_RUNNING
+    Fcitx::Instance().setSchema(CString(env, schema_id));
 }
 
 extern "C"

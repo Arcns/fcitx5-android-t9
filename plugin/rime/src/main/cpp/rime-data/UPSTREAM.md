@@ -33,3 +33,17 @@
 - `plugin/rime/src/main/assets/usr/share/rime-data/` is a build mirror and should converge to the same stage 1 file set after `plugin:rime` is assembled.
 - `plugin/rime/src/main/cpp/CMakeLists.txt` now installs the `rime-data/` directory directly instead of maintaining a handwritten file list.
 - The previous `rime-luna-pinyin` and `rime-stroke` resource bundles are intentionally out of scope for stage 1 and should not be reintroduced through this snapshot.
+
+## Stage 2 additions
+
+- Added shipped schema:
+  - `t9`
+- Added stage 2 Lua processor:
+  - `lua/fcitx5_t9_processor.lua`
+
+## Stage 2 exclusions
+
+- `lua/t9_preedit.lua` as the target implementation
+- `others/Hamster/*` runtime assets
+- `melt_eng.custom.yaml`
+- stage 3 specific frontend state files

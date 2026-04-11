@@ -100,12 +100,9 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     private lateinit var contentView: FrameLayout
     private var inputView: InputView? = null
     private var candidatesView: CandidatesView? = null
-
     private val navbarMgr = NavigationBarManager()
     private val inputDeviceMgr = InputDeviceManager { isVirtualKeyboard ->
-        postFcitxJob {
-            setCandidatePagingMode(if (isVirtualKeyboard) 0 else 1)
-        }
+        updateCandidatePagingMode()
         currentInputConnection?.monitorCursorAnchor(!isVirtualKeyboard)
         window.window?.let {
             navbarMgr.evaluate(it, isVirtualKeyboard)
@@ -140,6 +137,19 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         prefs.advanced.disableAnimation,
         prefs.advanced.ignoreSystemWindowInsets,
     )
+
+    private fun updateCandidatePagingMode() {
+        postFcitxJob {
+            val editorInfo = currentInputEditorInfo
+            val isTextInput = editorInfo.inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT
+            val mode = if (inputDeviceMgr.isVirtualKeyboard) {
+                if (isTextInput && currentIme().uniqueName == "rime" && currentSchema() == "t9") 1 else 0
+            } else {
+                1
+            }
+            setCandidatePagingMode(mode)
+        }
+    }
 
     private fun replaceInputView(theme: Theme): InputView {
         val newInputView = InputView(this, fcitx, theme)
@@ -312,6 +322,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
                     // [^1]: notify system that input method subtype has changed
                     switchInputMethod(InputMethodUtil.componentName, subtype)
                 }
+                updateCandidatePagingMode()
             }
             is FcitxEvent.SwitchInputMethodEvent -> {
                 val (reason) = event.data
@@ -763,6 +774,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
                 workaroundNullCursorAnchorInfo()
             }
         }
+        updateCandidatePagingMode()
     }
 
     override fun onUpdateSelection(

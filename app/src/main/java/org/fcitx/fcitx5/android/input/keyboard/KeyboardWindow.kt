@@ -10,10 +10,14 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.transition.Slide
+import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.InputMethodEntry
+import org.fcitx.fcitx5.android.core.RimeInputMethodEntries
+import org.fcitx.fcitx5.android.core.RimeInputMethodSwitcher
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fcitx.fcitx5.android.input.broadcast.InputBroadcastReceiver
@@ -68,10 +72,14 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
     private val keyboards: HashMap<String, BaseKeyboard> by lazy {
         hashMapOf(
             TextKeyboard.Name to TextKeyboard(context, theme),
-            NumberKeyboard.Name to NumberKeyboard(context, theme)
+            NumberKeyboard.Name to NumberKeyboard(context, theme),
+            T9Keyboard.Name to T9Keyboard(context, theme)
         )
     }
     private var currentKeyboardName = ""
+    private var currentEditorClass = InputType.TYPE_CLASS_TEXT
+    private var currentSchemaId = ""
+    private var layoutRefreshGeneration = 0L
     private var lastSymbolType: String by AppPrefs.getInstance().internal.lastSymbolLayout
 
     private val currentKeyboard: BaseKeyboard? get() = keyboards[currentKeyboardName]
@@ -104,7 +112,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
         }
     }
 
-    private fun attachLayout(target: String) {
+    private fun attachLayout(target: String, ime: InputMethodEntry? = null) {
         currentKeyboardName = target
         currentKeyboard?.let {
             it.keyActionListener = keyActionListener
@@ -112,43 +120,111 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
             keyboardView.apply { add(it, lParams(matchParent, matchParent)) }
             it.onAttach()
             it.onReturnDrawableUpdate(returnKeyDrawable.resourceId)
-            it.onInputMethodUpdate(fcitx.runImmediately { inputMethodEntryCached })
+            it.onInputMethodUpdate(ime ?: fcitx.runImmediately { inputMethodEntryCached })
         }
+    }
+
+    private fun resolveLayout(editorClass: Int, schemaId: String): String {
+        return when (editorClass) {
+            InputType.TYPE_CLASS_NUMBER,
+            InputType.TYPE_CLASS_PHONE -> NumberKeyboard.Name
+            else -> if (schemaId == T9Keyboard.SchemaId) T9Keyboard.Name else TextKeyboard.Name
+        }
+    }
+
+    private fun scheduleRimeSelection(uniqueName: String) {
+        val generation = ++layoutRefreshGeneration
+        service.lifecycleScope.launch {
+            fcitx.runOnReady { RimeInputMethodSwitcher.activateSelection(this, uniqueName) }
+            val confirmedSchemaId = fcitx.runOnReady { currentSchema() }
+            val ime = fcitx.runImmediately { inputMethodEntryCached }
+            ContextCompat.getMainExecutor(service).execute {
+                if (generation != layoutRefreshGeneration) return@execute
+                currentSchemaId = confirmedSchemaId
+                refreshLayout(ime)
+            }
+        }
+    }
+
+    private fun applyLayout(target: String, remember: Boolean = true, ime: InputMethodEntry? = null) {
+        if (!keyboards.containsKey(target)) {
+            if (remember) {
+                lastSymbolType = PickerWindow.Key.Symbol.name
+            }
+            windowManager.attachWindow(PickerWindow.Key.Symbol)
+            return
+        }
+        if (remember && target != TextKeyboard.Name && target != T9Keyboard.Name) {
+            lastSymbolType = target
+        }
+        if (target == currentKeyboardName) {
+            ime?.let { currentKeyboard?.onInputMethodUpdate(it) }
+            return
+        }
+        detachCurrentLayout()
+        attachLayout(target, ime)
+        if (windowManager.isAttached(this)) {
+            notifyBarLayoutChanged()
+        }
+    }
+
+    private fun refreshLayout(ime: InputMethodEntry? = null) {
+        applyLayout(resolveLayout(currentEditorClass, currentSchemaId), remember = false, ime = ime)
     }
 
     fun switchLayout(to: String, remember: Boolean = true) {
         val target = to.ifEmpty { lastSymbolType }
         ContextCompat.getMainExecutor(service).execute {
-            if (keyboards.containsKey(target)) {
-                if (remember && target != TextKeyboard.Name) {
-                    lastSymbolType = target
+            when (target) {
+                T9Keyboard.Name -> {
+                    if (currentSchemaId != T9Keyboard.SchemaId) {
+                        scheduleRimeSelection(RimeInputMethodEntries.RimeT9)
+                    } else {
+                        applyLayout(target, remember)
+                    }
                 }
-                if (target == currentKeyboardName) return@execute
-                detachCurrentLayout()
-                attachLayout(target)
-                if (windowManager.isAttached(this)) {
-                    notifyBarLayoutChanged()
+                TextKeyboard.Name -> {
+                    if (currentKeyboardName == T9Keyboard.Name) {
+                        scheduleRimeSelection(RimeInputMethodEntries.Rime)
+                    } else {
+                        applyLayout(target, remember)
+                    }
                 }
-            } else {
-                if (remember) {
-                    lastSymbolType = PickerWindow.Key.Symbol.name
-                }
-                windowManager.attachWindow(PickerWindow.Key.Symbol)
+                else -> applyLayout(target, remember)
             }
         }
     }
 
     override fun onStartInput(info: EditorInfo, capFlags: CapabilityFlags) {
-        val targetLayout = when (info.inputType and InputType.TYPE_MASK_CLASS) {
-            InputType.TYPE_CLASS_NUMBER -> NumberKeyboard.Name
-            InputType.TYPE_CLASS_PHONE -> NumberKeyboard.Name
-            else -> TextKeyboard.Name
+        currentEditorClass = info.inputType and InputType.TYPE_MASK_CLASS
+        val generation = ++layoutRefreshGeneration
+        service.lifecycleScope.launch {
+            val schemaId = fcitx.runOnReady { currentSchema() }
+            val ime = fcitx.runImmediately { inputMethodEntryCached }
+            ContextCompat.getMainExecutor(service).execute {
+                if (generation != layoutRefreshGeneration) return@execute
+                currentSchemaId = schemaId
+                refreshLayout(ime)
+            }
         }
-        switchLayout(targetLayout, remember = false)
     }
 
     override fun onImeUpdate(ime: InputMethodEntry) {
-        currentKeyboard?.onInputMethodUpdate(ime)
+        if (ime.uniqueName != "rime") {
+            layoutRefreshGeneration++
+            currentSchemaId = ""
+            refreshLayout(ime)
+            return
+        }
+        val generation = ++layoutRefreshGeneration
+        service.lifecycleScope.launch {
+            val schemaId = fcitx.runOnReady { currentSchema() }
+            ContextCompat.getMainExecutor(service).execute {
+                if (generation != layoutRefreshGeneration) return@execute
+                currentSchemaId = schemaId
+                refreshLayout(ime)
+            }
+        }
     }
 
     override fun onPunctuationUpdate(mapping: Map<String, String>) {

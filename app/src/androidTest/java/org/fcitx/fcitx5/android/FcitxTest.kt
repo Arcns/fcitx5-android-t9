@@ -5,6 +5,7 @@
 package org.fcitx.fcitx5.android
 
 import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -122,6 +123,31 @@ object FcitxTestEnvironment {
     suspend fun receiveFirstCandidateList() =
         receiveFirst<FcitxEvent.CandidateListEvent>()
 
+    suspend fun receiveFirstPagedCandidate() =
+        receiveFirst<FcitxEvent.PagedCandidateEvent>()
+
+    suspend fun waitForPagedCandidate(
+        predicate: (FcitxEvent.PagedCandidateEvent.Data) -> Boolean
+    ): FcitxEvent.PagedCandidateEvent.Data {
+        repeat(50) {
+            val event = receiveFirstPagedCandidate()?.data
+            if (event != null && predicate(event)) return event
+        }
+        Assert.fail("Timed out waiting for paged candidate to match predicate")
+        return FcitxEvent.PagedCandidateEvent.Data.Empty
+    }
+
+    suspend fun waitForPagedCandidateSnapshot(
+        predicate: (PagedCandidateSnapshot) -> Boolean
+    ): PagedCandidateSnapshot {
+        repeat(50) {
+            val snapshot = receiveFirstPagedCandidate()?.data?.toSnapshot()
+            if (snapshot != null && predicate(snapshot)) return snapshot
+        }
+        Assert.fail("Timed out waiting for paged candidate snapshot to match predicate")
+        return PagedCandidateSnapshot.Empty
+    }
+
     suspend fun receiveFirstCommitString() =
         receiveFirst<FcitxEvent.CommitStringEvent>()
 
@@ -129,6 +155,41 @@ object FcitxTestEnvironment {
 
     suspend fun receiveFirstInputPanelAux() =
         receiveFirst<FcitxEvent.InputPanelEvent>()
+
+    suspend fun waitForInputPanelPreedit(predicate: (String) -> Boolean): String {
+        repeat(50) {
+            val preedit = fcitx.inputPanelCached.preedit.toString()
+            if (predicate(preedit)) return preedit
+            delay(100)
+        }
+        Assert.fail("Timed out waiting for input panel preedit to match predicate")
+        return ""
+    }
+
+    suspend fun setRimeSchema(schemaId: String) {
+        fcitx.setSchema(schemaId)
+        waitForRimeSchema(schemaId)
+        fcitx.focusOutIn()
+        fcitx.focus(true)
+        clearEvents()
+    }
+
+    suspend fun waitForRimeSchema(schemaId: String) {
+        repeat(50) {
+            if (fcitx.currentSchema() == schemaId) return
+            delay(100)
+        }
+        Assert.fail("Timed out waiting for current Rime schema '$schemaId'")
+    }
+
+    fun runtimeRimeDataDir(): File =
+        File(DataManager.dataDir, "usr/share/rime-data")
+
+    fun runtimeRimeDataFile(relativePath: String): File =
+        File(runtimeRimeDataDir(), relativePath)
+
+    fun runtimeRimeSchemaFile(schemaId: String): File =
+        runtimeRimeDataFile("$schemaId.schema.yaml")
 
     suspend fun waitForEnabledIme(name: String) {
         repeat(50) {
@@ -176,7 +237,79 @@ object FcitxTestEnvironment {
                 " inputPanelPreedit=$inputPanel; candidates=[$available]"
         )
     }
+
+    suspend fun <T> withPatchedRuntimeRimeData(
+        relativePath: String,
+        transform: (String) -> String,
+        block: suspend () -> T
+    ): T {
+        val runtimeFile = runtimeRimeDataFile(relativePath)
+        val original = runtimeFile.readText()
+        try {
+            runtimeFile.writeText(transform(original))
+            restart()
+            return block()
+        } finally {
+            runtimeFile.writeText(original)
+            restart()
+        }
+    }
+
+    suspend fun <T> withPatchedRimeSchema(
+        schemaId: String = "t9",
+        transform: (String) -> String,
+        block: suspend () -> T
+    ): T = withPatchedRuntimeRimeData("$schemaId.schema.yaml", transform, block)
+
+    suspend fun <T> withRimeSchema(schemaId: String, block: suspend () -> T): T {
+        val previousSchemaId = fcitx.currentSchema()
+        setRimeSchema(schemaId)
+        return try {
+            block()
+        } finally {
+            if (previousSchemaId.isNotBlank() && previousSchemaId != schemaId) {
+                setRimeSchema(previousSchemaId)
+            }
+        }
+    }
 }
+
+data class PagedCandidateSnapshot(
+    val candidates: List<FcitxEvent.Candidate>,
+    val cursorIndex: Int,
+    val layoutHint: FcitxEvent.PagedCandidateEvent.LayoutHint,
+    val hasPrev: Boolean,
+    val hasNext: Boolean
+) {
+    val texts: List<String> = candidates.map { it.text }
+    val comments: List<String> = candidates.map { it.comment }
+
+    fun summary(limit: Int = 5): String =
+        candidates.joinToString(
+            prefix = "cursor=$cursorIndex, layout=$layoutHint, hasPrev=$hasPrev, hasNext=$hasNext, candidates=[",
+            postfix = "]",
+            limit = limit
+        ) { "${it.label}:${it.text}:${it.comment}" }
+
+    companion object {
+        val Empty = PagedCandidateSnapshot(
+            candidates = emptyList(),
+            cursorIndex = -1,
+            layoutHint = FcitxEvent.PagedCandidateEvent.LayoutHint.NotSet,
+            hasPrev = false,
+            hasNext = false
+        )
+    }
+}
+
+fun FcitxEvent.PagedCandidateEvent.Data.toSnapshot(): PagedCandidateSnapshot =
+    PagedCandidateSnapshot(
+        candidates = candidates.toList(),
+        cursorIndex = cursorIndex,
+        layoutHint = layoutHint,
+        hasPrev = hasPrev,
+        hasNext = hasNext
+    )
 
 class FcitxTest {
 
