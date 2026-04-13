@@ -34,7 +34,7 @@ class RimeInputMethodSwitcherTest {
         prefs.rimePreviousNonT9SchemaId.setValue("")
 
         FcitxTestEnvironment.restart(resetData = true)
-        FcitxTestEnvironment.fcitx.setEnabledIme(arrayOf("pinyin", "rime"))
+        FcitxTestEnvironment.fcitx.setEnabledIme(arrayOf("rime"))
         FcitxTestEnvironment.fcitx.activateIme("rime")
         FcitxTestEnvironment.waitForCurrentIme("rime")
         FcitxTestEnvironment.fcitx.focusOutIn()
@@ -46,7 +46,7 @@ class RimeInputMethodSwitcherTest {
         assertNotEquals(RimeInputMethodEntries.T9Schema, initialSchema)
 
         val initialState = RimeInputMethodSwitcher.resolveEntries(FcitxTestEnvironment.fcitx)
-        assertEquals(listOf("pinyin", "rime", "rime-t9"), initialState.enabled.map { it.uniqueName })
+        assertEquals(listOf("rime", "rime-t9"), initialState.enabled.map { it.uniqueName })
         assertEquals("rime", initialState.currentUniqueName)
 
         assertTrue(RimeInputMethodSwitcher.enumerate(FcitxTestEnvironment.fcitx))
@@ -69,7 +69,7 @@ class RimeInputMethodSwitcherTest {
         prefs.rimePreviousNonT9SchemaId.setValue("")
 
         FcitxTestEnvironment.restart(resetData = true)
-        FcitxTestEnvironment.fcitx.setEnabledIme(arrayOf("pinyin", "rime"))
+        FcitxTestEnvironment.fcitx.setEnabledIme(arrayOf("rime"))
         FcitxTestEnvironment.fcitx.activateIme("rime")
         FcitxTestEnvironment.waitForCurrentIme("rime")
         FcitxTestEnvironment.fcitx.focusOutIn()

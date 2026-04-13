@@ -20,21 +20,23 @@ object RimeBootstrap {
         enabledIme: List<String>,
         wantsRime: Boolean
     ): Plan {
-        if (RIME_IME !in availableIme) {
-            return Plan(enabledIme = enabledIme, changed = false)
+        val availableSet = availableIme.toSet()
+        val normalizedEnabled = enabledIme.filter { it in availableSet }
+        if (RIME_IME !in availableSet) {
+            return Plan(
+                enabledIme = normalizedEnabled,
+                changed = normalizedEnabled != enabledIme
+            )
         }
-        val withoutRime = enabledIme.filterNot { it == RIME_IME }
-        if (!wantsRime) {
-            return if (withoutRime == enabledIme) {
-                Plan(enabledIme = enabledIme, changed = false)
-            } else {
-                Plan(enabledIme = withoutRime, changed = true)
-            }
+        val targetEnabled = if (wantsRime) {
+            listOf(RIME_IME)
+        } else {
+            normalizedEnabled.filterNot { it == RIME_IME }
         }
-        if (RIME_IME in enabledIme) {
-            return Plan(enabledIme = enabledIme, changed = false)
-        }
-        return Plan(enabledIme = enabledIme + RIME_IME, changed = true)
+        return Plan(
+            enabledIme = targetEnabled,
+            changed = targetEnabled != enabledIme
+        )
     }
 
     suspend fun runIfNeeded(fcitx: FcitxAPI) {

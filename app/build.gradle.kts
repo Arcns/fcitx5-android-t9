@@ -9,6 +9,10 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+tasks.named<DataDescriptorPlugin.DataDescriptorTask>("generateDataDescriptor") {
+    extraInputDirs.from(project(":plugin:rime").file("src/main/assets"))
+}
+
 tasks.withType<Test>().configureEach {
     filter {
         // Existing unrelated red test; exclude it from stage2 unit-test gating only.
@@ -73,8 +77,29 @@ fcitxComponent {
         "fcitx5-chinese-addons"
     )
     // exclude (delete immediately after install) tables that nobody would use
-    excludeFiles = listOf("cangjie", "erbi", "qxm", "wanfeng").map {
-        "usr/share/fcitx5/inputmethod/$it.conf"
+    excludeFiles = buildList {
+        addAll(
+            listOf("cangjie", "erbi", "qxm", "wanfeng").map {
+                "usr/share/fcitx5/inputmethod/$it.conf"
+            }
+        )
+        addAll(
+            listOf(
+                "usr/share/libime",
+                "usr/share/fcitx5/pinyin",
+                "usr/share/fcitx5/pinyinhelper",
+                "usr/share/fcitx5/table",
+                "usr/share/fcitx5/addon/pinyin.conf",
+                "usr/share/fcitx5/addon/pinyinhelper.conf",
+                "usr/share/fcitx5/addon/table.conf",
+                "usr/share/fcitx5/inputmethod/pinyin.conf",
+                "usr/share/fcitx5/inputmethod/shuangpin.conf",
+                "usr/share/fcitx5/inputmethod/db.conf",
+                "usr/share/fcitx5/inputmethod/wbx.conf",
+                "usr/share/fcitx5/inputmethod/wbpy.conf",
+                "usr/share/fcitx5/inputmethod/zrm.conf"
+            )
+        )
     }
     installPrebuiltAssets = true
 }
@@ -90,6 +115,7 @@ dependencies {
     implementation(project(":lib:libime"))
     implementation(project(":lib:fcitx5-chinese-addons"))
     implementation(project(":lib:common"))
+    implementation(project(":plugin:rime"))
     implementation(libs.kotlinx.coroutines)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.activity)

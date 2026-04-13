@@ -4,41 +4,49 @@
  */
 import kotlinx.serialization.Serializable
 import org.gradle.api.DefaultTask
+import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.FileVisitDetails
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.logging.LogLevel
+import org.gradle.api.model.ObjectFactory
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.MapProperty
 import org.gradle.api.tasks.Delete
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputDirectory
+import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.kotlin.dsl.create
 import org.gradle.kotlin.dsl.register
-import org.gradle.work.ChangeType
-import org.gradle.work.Incremental
-import org.gradle.work.InputChanges
 import org.jetbrains.kotlin.com.google.common.hash.Hashing
 import org.jetbrains.kotlin.com.google.common.io.ByteSource
 import java.io.File
 import java.nio.charset.Charset
+import javax.inject.Inject
 
-interface DataDescriptorPluginExtension {
+abstract class DataDescriptorPluginExtension @Inject constructor(objects: ObjectFactory) {
     /**
      * paths relative to asset dir to be excluded
      */
-    val excludes: ListProperty<String>
+    val excludes: ListProperty<String> = objects.listProperty(String::class.java)
 
     /**
      * symlinks to create after copying files
      * target -> source
      */
-    val symlinks: MapProperty<String, String>
+    val symlinks: MapProperty<String, String> =
+        objects.mapProperty(String::class.java, String::class.java)
+
+    /**
+     * Additional asset directories whose contents should be merged into the descriptor.
+     */
+    val extraAssetDirs: ConfigurableFileCollection = objects.fileCollection()
 }
 
 /**
@@ -61,6 +69,7 @@ class DataDescriptorPlugin : Plugin<Project> {
             outputFile.set(target.assetsDir.resolve(FILE_NAME))
             excludes.set(extension.excludes)
             symlinks.set(extension.symlinks)
+            extraInputDirs.from(extension.extraAssetDirs)
         }
         target.tasks.register<Delete>(CLEAN_TASK) {
             delete(target.assetsDir.resolve(FILE_NAME))
@@ -77,10 +86,13 @@ class DataDescriptorPlugin : Plugin<Project> {
             val symlinks: Map<String, String> = mapOf()
         )
 
-        @get:Incremental
-        @get:PathSensitive(PathSensitivity.NAME_ONLY)
         @get:InputDirectory
+        @get:PathSensitive(PathSensitivity.NAME_ONLY)
         abstract val inputDir: DirectoryProperty
+
+        @get:InputFiles
+        @get:PathSensitive(PathSensitivity.NAME_ONLY)
+        abstract val extraInputDirs: ConfigurableFileCollection
 
         @get:Input
         abstract val excludes: ListProperty<String>
@@ -116,43 +128,35 @@ class DataDescriptorPlugin : Plugin<Project> {
                 ByteSource.wrap(file.readBytes()).hash(Hashing.sha256()).toString()
         }
 
-        @TaskAction
-        fun execute(inputChanges: InputChanges) {
-            val map =
-                file.exists()
-                    .takeIf { it }
-                    ?.runCatching {
-                        deserialize()
-                            // remove all old dirs
-                            .filterValues { it.isNotBlank() }
-                            .toMutableMap()
-                    }
-                    ?.getOrNull()
-                    ?: mutableMapOf()
-
-            fun File.allParents(): List<File> =
-                if (parentFile == null || parentFile.path in map)
-                    listOf()
-                else
-                    listOf(parentFile) + parentFile.allParents()
-            inputChanges.getFileChanges(inputDir).forEach { change ->
-                if (change.file.name == file.name)
-                    return@forEach
-                logger.log(LogLevel.DEBUG, "${change.changeType}: ${change.normalizedPath}")
-                val relativeFile = change.file.relativeTo(file.parentFile)
-                val key = relativeFile.path.replace(File.separatorChar, '/')
-                if (change.changeType == ChangeType.REMOVED || key in excludes.get()) {
-                    map.remove(key)
+        private fun collectFromRoot(root: File, map: MutableMap<String, String>) {
+            if (!root.exists()) return
+            root.walkTopDown().forEach { current ->
+                if (current == root) return@forEach
+                if (current.name == file.name) return@forEach
+                val key = current.relativeTo(root).path.replace(File.separatorChar, '/')
+                if (key in excludes.get()) return@forEach
+                logger.log(LogLevel.DEBUG, "scan[$root]: $key")
+                if (current.isDirectory) {
+                    map.putIfAbsent(key, "")
                 } else {
-                    map[key] = sha256(change.file)
+                    map[key] = sha256(current)
+                    var parent = current.parentFile
+                    while (parent != null && parent != root) {
+                        val parentKey = parent.relativeTo(root).path.replace(File.separatorChar, '/')
+                        map.putIfAbsent(parentKey, "")
+                        parent = parent.parentFile
+                    }
                 }
             }
-            // calculate dirs
-            inputDir.asFileTree.forEach {
-                it.relativeTo(file.parentFile).allParents().forEach { p ->
-                    map[p.path] = ""
-                }
+        }
+
+        @TaskAction
+        fun execute() {
+            val map = mutableMapOf<String, String>()
+            extraInputDirs.files.sortedBy { it.absolutePath }.forEach { root ->
+                collectFromRoot(root, map)
             }
+            collectFromRoot(inputDir.get().asFile, map)
             serialize(map.toSortedMap(), symlinks.get())
         }
     }

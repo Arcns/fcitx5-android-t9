@@ -19,24 +19,8 @@ import org.junit.Test
 class RimeIceStage1Test {
 
     companion object {
-        private const val RIME_PLUGIN_NAME = "rime"
-        private const val RIME_PLUGIN_PACKAGE_PREFIX = "org.fcitx.fcitx5.android.plugin.rime"
-
         private fun defaultSchemaStartsWithRimeIce(content: String) =
             content.contains("schema_list:\n  - schema: rime_ice")
-
-        private fun pluginPackageName(): String =
-            DataManager.getLoadedPlugins()
-                .firstOrNull {
-                    it.name == RIME_PLUGIN_NAME || it.packageName.startsWith(RIME_PLUGIN_PACKAGE_PREFIX)
-                }
-                ?.packageName
-                ?: error("Rime plugin is not loaded; install plugin.rime before running stage1 tests")
-
-        private fun pluginAssets() = InstrumentationRegistry.getInstrumentation()
-            .targetContext
-            .createPackageContext(pluginPackageName(), 0)
-            .assets
 
         @BeforeClass
         @JvmStatic
@@ -49,39 +33,35 @@ class RimeIceStage1Test {
     fun freshDataSyncShipsStage1RimeResources() = runBlocking {
         FcitxTestEnvironment.restart(resetData = true)
 
-        val plugin = pluginPackageName()
-        assertTrue(plugin.startsWith(RIME_PLUGIN_PACKAGE_PREFIX))
-        val assetNames = pluginAssets().list("usr/share/rime-data")!!.toSet()
-        val assetDefault = pluginAssets().open("usr/share/rime-data/default.yaml")
+        val appAssets = InstrumentationRegistry.getInstrumentation().targetContext.assets
+        val assetNames = appAssets.list("usr/share/rime-data")!!.toSet()
+        val assetDefault = appAssets.open("usr/share/rime-data/default.yaml")
             .bufferedReader()
             .use { it.readText() }
         val runtimeDir = File(DataManager.dataDir, "usr/share/rime-data")
         val runtimeDefault = runtimeDir.resolve("default.yaml").readText()
 
-        assertNotNull(DataManager.getLoadedPlugins().firstOrNull { it.packageName == plugin })
+        assertTrue(DataManager.getLoadedPlugins().none { it.name == "rime" })
         assertTrue(defaultSchemaStartsWithRimeIce(assetDefault))
         assertTrue(defaultSchemaStartsWithRimeIce(runtimeDefault))
-        assertFalse(assetDefault.contains("schema: t9"))
-        assertFalse(runtimeDefault.contains("schema: t9"))
-        assertTrue(assetNames.contains("double_pinyin.schema.yaml"))
-        assertFalse(assetNames.contains("t9.schema.yaml"))
-        assertTrue(runtimeDir.resolve("double_pinyin.schema.yaml").isFile)
-        assertFalse(runtimeDir.resolve("t9.schema.yaml").exists())
+        assertTrue(assetDefault.contains("schema: t9"))
+        assertTrue(runtimeDefault.contains("schema: t9"))
+        assertFalse(assetNames.contains("double_pinyin.schema.yaml"))
+        assertTrue(assetNames.contains("t9.schema.yaml"))
+        assertFalse(runtimeDir.resolve("double_pinyin.schema.yaml").exists())
+        assertTrue(runtimeDir.resolve("t9.schema.yaml").isFile)
     }
 
     @Test
-    fun readyBootstrapAppendsRimeOnRestart() = runBlocking {
-        assertTrue(FcitxTestEnvironment.fcitx.availableIme().any { it.uniqueName == "rime" })
-        FcitxTestEnvironment.fcitx.setEnabledIme(arrayOf("pinyin"))
-        assertEquals(listOf("pinyin"), FcitxTestEnvironment.fcitx.enabledIme().map { it.uniqueName })
+    fun readyBootstrapRestoresExclusiveRimeOnRestart() = runBlocking {
+        assertEquals(listOf("rime"), FcitxTestEnvironment.fcitx.availableIme().map { it.uniqueName })
+        FcitxTestEnvironment.fcitx.setEnabledIme(emptyArray())
+        assertEquals(emptyList<String>(), FcitxTestEnvironment.fcitx.enabledIme().map { it.uniqueName })
 
         FcitxTestEnvironment.restart()
         FcitxTestEnvironment.waitForEnabledIme("rime")
 
-        assertEquals(
-            listOf("pinyin", "rime"),
-            FcitxTestEnvironment.fcitx.enabledIme().map { it.uniqueName }
-        )
+        assertEquals(listOf("rime"), FcitxTestEnvironment.fcitx.enabledIme().map { it.uniqueName })
     }
 
     @Test

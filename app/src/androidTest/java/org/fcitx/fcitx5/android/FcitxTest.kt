@@ -64,7 +64,7 @@ object FcitxTestEnvironment {
                     )
                 )
             )
-            useIme("pinyin")
+            useIme("rime")
         }
         initialized = true
     }
@@ -428,9 +428,9 @@ class FcitxTest {
     }
 
     @Test
-    fun testWbx(): Unit = runBlocking {
-        FcitxTestEnvironment.useIme("wbx")
-        FcitxTestEnvironment.sendString("wqvb")
+    fun testRime(): Unit = runBlocking {
+        FcitxTestEnvironment.useIme("rime")
+        FcitxTestEnvironment.sendString("nihao")
         val expected = "你好"
         FcitxTestEnvironment.selectCandidateText(expected)
         val commitString = FcitxTestEnvironment.receiveFirstCommitString()?.data?.text
@@ -440,28 +440,16 @@ class FcitxTest {
     }
 
     @Test
-    fun testPinyin(): Unit = runBlocking {
-        FcitxTestEnvironment.useIme("pinyin")
-        FcitxTestEnvironment.sendString("nihaoshijie")
-        val expected = "你好世界"
-        FcitxTestEnvironment.selectCandidateText(expected)
-        val commitString = FcitxTestEnvironment.receiveFirstCommitString()?.data?.text
-        Timber.i("commitString is $commitString")
-        Assert.assertEquals(expected, commitString)
-        FcitxTestEnvironment.fcitx.reset()
-    }
-
-    @Test
     fun testInputPanelStatus(): Unit = runBlocking {
-        FcitxTestEnvironment.useIme("pinyin")
+        FcitxTestEnvironment.useIme("rime")
         FcitxTestEnvironment.fcitx.reset()
         Timber.i("after first reset: ${FcitxTestEnvironment.fcitx.isEmpty()}")
         Assert.assertEquals(true, FcitxTestEnvironment.fcitx.isEmpty())
-        FcitxTestEnvironment.fcitx.sendKey('a')
+        FcitxTestEnvironment.fcitx.sendKey('n')
         do {
             val list = FcitxTestEnvironment.receiveFirstCandidateList()
         } while (list!!.data.candidates.isNotEmpty())
-        Timber.i("after sending 'a': ${FcitxTestEnvironment.fcitx.isEmpty()}")
+        Timber.i("after sending 'n': ${FcitxTestEnvironment.fcitx.isEmpty()}")
         Assert.assertEquals(false, FcitxTestEnvironment.fcitx.isEmpty())
         FcitxTestEnvironment.fcitx.reset()
         do {

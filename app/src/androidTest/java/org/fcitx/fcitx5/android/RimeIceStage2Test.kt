@@ -25,22 +25,7 @@ import org.junit.Test
 class RimeIceStage2Test {
 
     companion object {
-        private const val RIME_PLUGIN_NAME = "rime"
-        private const val RIME_PLUGIN_PACKAGE_PREFIX = "org.fcitx.fcitx5.android.plugin.rime"
         private val T9_PREEDIT_REGEX = Regex("^[a-z' ]+$")
-
-        private fun pluginPackageName(): String =
-            DataManager.getLoadedPlugins()
-                .firstOrNull {
-                    it.name == RIME_PLUGIN_NAME || it.packageName.startsWith(RIME_PLUGIN_PACKAGE_PREFIX)
-                }
-                ?.packageName
-                ?: error("Rime plugin is not loaded; install plugin.rime before running stage2 tests")
-
-        private fun pluginAssets() = InstrumentationRegistry.getInstrumentation()
-            .targetContext
-            .createPackageContext(pluginPackageName(), 0)
-            .assets
 
         @BeforeClass
         @JvmStatic
@@ -53,15 +38,15 @@ class RimeIceStage2Test {
     fun freshDataSyncShipsT9LuaProcessor() = runBlocking {
         FcitxTestEnvironment.restart(resetData = true)
 
-        val plugin = pluginPackageName()
-        val assetNames = pluginAssets().list("usr/share/rime-data")!!.toSet()
-        val assetLuaNames = pluginAssets().list("usr/share/rime-data/lua")!!.toSet()
-        val assetDefault = pluginAssets().open("usr/share/rime-data/default.yaml")
+        val appAssets = InstrumentationRegistry.getInstrumentation().targetContext.assets
+        val assetNames = appAssets.list("usr/share/rime-data")!!.toSet()
+        val assetLuaNames = appAssets.list("usr/share/rime-data/lua")!!.toSet()
+        val assetDefault = appAssets.open("usr/share/rime-data/default.yaml")
             .bufferedReader()
             .use { it.readText() }
         val runtimeDir = FcitxTestEnvironment.runtimeRimeDataDir()
 
-        assertNotNull(DataManager.getLoadedPlugins().firstOrNull { it.packageName == plugin })
+        assertTrue(DataManager.getLoadedPlugins().none { it.name == "rime" })
         assertTrue(assetNames.contains("t9.schema.yaml"))
         assertTrue(assetLuaNames.contains("fcitx5_t9_processor.lua"))
         assertTrue(assetDefault.contains("schema: t9"))

@@ -12,27 +12,27 @@ import org.junit.Test
 class RimeBootstrapTest {
 
     @Test
-    fun appendRimeWhenAvailableAndMissing() {
+    fun collapseLegacyEnabledImeIntoExclusiveRime() {
         val result = RimeBootstrap.planEnabledIme(
-            availableIme = listOf("pinyin", "rime"),
+            availableIme = listOf("rime"),
             enabledIme = listOf("pinyin", "wbx"),
             wantsRime = true
         )
 
         assertTrue(result.changed)
-        assertEquals(listOf("pinyin", "wbx", "rime"), result.enabledIme)
+        assertEquals(listOf("rime"), result.enabledIme)
     }
 
     @Test
-    fun keepOrderWhenRimeAlreadyEnabled() {
+    fun keepExclusiveRimeWhenAlreadyNormalized() {
         val result = RimeBootstrap.planEnabledIme(
-            availableIme = listOf("pinyin", "rime"),
-            enabledIme = listOf("wbx", "rime", "pinyin"),
+            availableIme = listOf("rime"),
+            enabledIme = listOf("rime"),
             wantsRime = true
         )
 
         assertFalse(result.changed)
-        assertEquals(listOf("wbx", "rime", "pinyin"), result.enabledIme)
+        assertEquals(listOf("rime"), result.enabledIme)
     }
 
     @Test
@@ -50,12 +50,12 @@ class RimeBootstrapTest {
     @Test
     fun remainIdempotentAcrossRepeatedApplications() {
         val first = RimeBootstrap.planEnabledIme(
-            availableIme = listOf("pinyin", "rime"),
+            availableIme = listOf("rime"),
             enabledIme = listOf("pinyin"),
             wantsRime = true
         )
         val second = RimeBootstrap.planEnabledIme(
-            availableIme = listOf("pinyin", "rime"),
+            availableIme = listOf("rime"),
             enabledIme = first.enabledIme,
             wantsRime = true
         )
@@ -68,12 +68,12 @@ class RimeBootstrapTest {
     @Test
     fun removeRimeWhenNeitherRimeEntryIsWanted() {
         val result = RimeBootstrap.planEnabledIme(
-            availableIme = listOf("pinyin", "rime"),
+            availableIme = listOf("rime"),
             enabledIme = listOf("pinyin", "rime"),
             wantsRime = false
         )
 
         assertTrue(result.changed)
-        assertEquals(listOf("pinyin"), result.enabledIme)
+        assertEquals(emptyList<String>(), result.enabledIme)
     }
 }
