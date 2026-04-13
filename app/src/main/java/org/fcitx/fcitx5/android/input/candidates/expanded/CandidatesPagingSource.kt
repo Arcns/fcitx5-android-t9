@@ -6,30 +6,57 @@ package org.fcitx.fcitx5.android.input.candidates.expanded
 
 import androidx.paging.PagingSource
 import androidx.paging.PagingState
+import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
+import org.fcitx.fcitx5.android.input.candidates.IndexedCandidate
 import timber.log.Timber
+import kotlin.math.min
 
-class CandidatesPagingSource(val fcitx: FcitxConnection, val total: Int, val offset: Int) :
-    PagingSource<Int, String>() {
+class CandidatesPagingSource(
+    val fcitx: FcitxConnection,
+    val total: Int,
+    val offset: Int,
+    val structuredCandidates: Array<IndexedCandidate>
+) : PagingSource<Int, IndexedCandidate>() {
 
-    override suspend fun load(params: LoadParams<Int>): LoadResult<Int, String> {
+    override suspend fun load(params: LoadParams<Int>): LoadResult<Int, IndexedCandidate> {
         // use candidate index for key, null means load from beginning (with offset)
         val startIndex = params.key ?: offset
         val pageSize = params.loadSize
         Timber.d("getCandidates(offset=$startIndex, limit=$pageSize)")
-        val candidates = fcitx.runOnReady {
-            getCandidates(startIndex, pageSize)
+        val structured = loadStructuredCandidates(startIndex, pageSize)
+        val fallbackOffset = maxOf(startIndex, structuredCandidates.size)
+        val fallbackLimit = pageSize - structured.size
+        val fallback = if (fallbackLimit > 0) {
+            fcitx.runOnReady {
+                getCandidates(fallbackOffset, fallbackLimit)
+            }.mapIndexed { index, value ->
+                IndexedCandidate(
+                    candidate = FcitxEvent.Candidate("", value, ""),
+                    sourceIndex = fallbackOffset + index
+                )
+            }
+        } else {
+            emptyList()
         }
+        val candidates = structured + fallback
+        val loadedCount = candidates.size
         val prevKey = if (startIndex >= pageSize) startIndex - pageSize else null
         val nextKey = if (total > 0) {
-            if (startIndex + pageSize + 1 >= total) null else startIndex + pageSize
+            if (startIndex + loadedCount >= total) null else startIndex + loadedCount
         } else {
-            if (candidates.size < pageSize) null else startIndex + pageSize
+            if (loadedCount < pageSize) null else startIndex + loadedCount
         }
-        return LoadResult.Page(candidates.toList(), prevKey, nextKey)
+        return LoadResult.Page(candidates, prevKey, nextKey)
     }
 
     // always reload from beginning
-    override fun getRefreshKey(state: PagingState<Int, String>) = null
+    override fun getRefreshKey(state: PagingState<Int, IndexedCandidate>) = null
+
+    private fun loadStructuredCandidates(startIndex: Int, pageSize: Int): List<IndexedCandidate> {
+        if (startIndex >= structuredCandidates.size) return emptyList()
+        val endIndex = min(startIndex + pageSize, structuredCandidates.size)
+        return structuredCandidates.slice(startIndex until endIndex)
+    }
 
 }

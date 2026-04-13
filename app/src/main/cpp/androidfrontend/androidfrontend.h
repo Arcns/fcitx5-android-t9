@@ -6,6 +6,7 @@
 #ifndef FCITX5_ANDROID_ANDROIDFRONTEND_H
 #define FCITX5_ANDROID_ANDROIDFRONTEND_H
 
+#include <fcitx/focusgroup.h>
 #include <fcitx/instance.h>
 #include <fcitx/addoninstance.h>
 #include <fcitx-utils/i18n.h>
@@ -36,6 +37,11 @@ public:
     bool isInputPanelEmpty();
     void resetInputContext();
     void repositionCursor(int idx);
+    std::string readInput();
+    int readCaret();
+    std::string readDebugSnapshot();
+    void setInput(const std::string &input);
+    void setCaret(int caret);
     void focusInputContext(bool focus);
     void activateInputContext(int uid, const std::string &pkgName);
     void deactivateInputContext(int uid);
@@ -66,6 +72,11 @@ private:
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, isInputPanelEmpty);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, resetInputContext);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, repositionCursor);
+    FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, readInput);
+    FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, readCaret);
+    FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, readDebugSnapshot);
+    FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, setInput);
+    FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, setCaret);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, focusInputContext);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, activateInputContext);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, activeInputContext);

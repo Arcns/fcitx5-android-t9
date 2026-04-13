@@ -39,6 +39,21 @@ FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, resetInputContext,
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, repositionCursor,
                              void(int))
 
+FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, readInput,
+                             std::string())
+
+FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, readCaret,
+                             int())
+
+FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, readDebugSnapshot,
+                             std::string())
+
+FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, setInput,
+                             void(const std::string &))
+
+FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, setCaret,
+                             void(int))
+
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, focusInputContext,
                              void(bool))
 

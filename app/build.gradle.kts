@@ -134,8 +134,8 @@ dependencies {
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.rules)
+    androidTestImplementation(libs.androidx.test.uiautomator)
     androidTestImplementation(libs.androidx.lifecycle.testing)
-    androidTestImplementation(libs.junit)
 }
 
 configurations {

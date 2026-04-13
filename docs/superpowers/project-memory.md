@@ -1,206 +1,266 @@
 # fcitx5-android Project Memory
 
-这份文档记录“后续窗口继续开发时最值得先知道的事”。
-目标是减少重新摸项目、重复踩坑和无效试错。
+这份文档只保留“后续窗口最值得先知道的长期事实”。
+目标是减少重复摸索、误判验收和无效试错。
 
-## 1. 关键入口与位置
+## 1. 先看哪里
 
-- 主应用运行时入口：
+### 1.1 需求与计划
+
+- 九宫格总方案：
+  [docs/superpowers/plans/拼音九宫格开发方案.md](/Users/arc/AndroidStudioProjects/fcitx5-android/docs/superpowers/plans/拼音九宫格开发方案.md)
+- 第三阶段计划：
+  [docs/superpowers/plans/2026-04-10-rime-ice-stage3.md](/Users/arc/AndroidStudioProjects/fcitx5-android/docs/superpowers/plans/2026-04-10-rime-ice-stage3.md)
+- Hamster/T9/Rime 对照分析：
+  [docs/superpowers/specs/2026-04-11-hamster-t9-rime-analysis.md](/Users/arc/AndroidStudioProjects/fcitx5-android/docs/superpowers/specs/2026-04-11-hamster-t9-rime-analysis.md)
+
+### 1.2 关键代码入口
+
+- App/native bridge：
   [app/src/main/java/org/fcitx/fcitx5/android/core/Fcitx.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/core/Fcitx.kt)
-- Rime 自动启用 bootstrap：
-  [app/src/main/java/org/fcitx/fcitx5/android/core/RimeBootstrap.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/core/RimeBootstrap.kt)
-- Rime 插件构建接入：
-  [plugin/rime/build.gradle.kts](/Users/arc/AndroidStudioProjects/fcitx5-android/plugin/rime/build.gradle.kts)
-  [plugin/rime/src/main/cpp/CMakeLists.txt](/Users/arc/AndroidStudioProjects/fcitx5-android/plugin/rime/src/main/cpp/CMakeLists.txt)
-- Rime 共享资源唯一真源：
-  [plugin/rime/src/main/cpp/rime-data](/Users/arc/AndroidStudioProjects/fcitx5-android/plugin/rime/src/main/cpp/rime-data)
-- Rime 快照来源和裁剪说明：
-  [plugin/rime/src/main/cpp/rime-data/UPSTREAM.md](/Users/arc/AndroidStudioProjects/fcitx5-android/plugin/rime/src/main/cpp/rime-data/UPSTREAM.md)
-- 阶段一端到端测试：
-  [app/src/androidTest/java/org/fcitx/fcitx5/android/RimeIceStage1Test.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/androidTest/java/org/fcitx/fcitx5/android/RimeIceStage1Test.kt)
-- 通用输入法 instrumentation 测试基建：
+  [app/src/main/java/org/fcitx/fcitx5/android/core/FcitxAPI.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/core/FcitxAPI.kt)
+  [app/src/main/cpp/native-lib.cpp](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/cpp/native-lib.cpp)
+- 输入法 service：
+  [app/src/main/java/org/fcitx/fcitx5/android/input/FcitxInputMethodService.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/FcitxInputMethodService.kt)
+- 键盘与 T9 UI：
+  [app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyboardWindow.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyboardWindow.kt)
+  [app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/T9Keyboard.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/T9Keyboard.kt)
+- T9 状态层：
+  [app/src/main/java/org/fcitx/fcitx5/android/input/t9/T9Coordinator.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/t9/T9Coordinator.kt)
+  [app/src/main/java/org/fcitx/fcitx5/android/input/t9/T9SessionReducer.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/t9/T9SessionReducer.kt)
+  [app/src/main/java/org/fcitx/fcitx5/android/input/t9/T9SessionCommandExecutor.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/t9/T9SessionCommandExecutor.kt)
+  [app/src/main/java/org/fcitx/fcitx5/android/input/t9/T9PinyinResolver.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/t9/T9PinyinResolver.kt)
+- Rime plugin/session：
+  [plugin/rime/src/main/cpp/fcitx5-rime/src/rimeengine.cpp](/Users/arc/AndroidStudioProjects/fcitx5-android/plugin/rime/src/main/cpp/fcitx5-rime/src/rimeengine.cpp)
+  [plugin/rime/src/main/cpp/rime-data/t9.schema.yaml](/Users/arc/AndroidStudioProjects/fcitx5-android/plugin/rime/src/main/cpp/rime-data/t9.schema.yaml)
+  [plugin/rime/src/main/cpp/rime-data/lua/fcitx5_t9_processor.lua](/Users/arc/AndroidStudioProjects/fcitx5-android/plugin/rime/src/main/cpp/rime-data/lua/fcitx5_t9_processor.lua)
+- 测试基建：
   [app/src/androidTest/java/org/fcitx/fcitx5/android/FcitxTest.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/androidTest/java/org/fcitx/fcitx5/android/FcitxTest.kt)
-- bootstrap 单测：
-  [app/src/test/java/org/fcitx/fcitx5/android/core/RimeBootstrapTest.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/test/java/org/fcitx/fcitx5/android/core/RimeBootstrapTest.kt)
+  [app/src/androidTest/java/org/fcitx/fcitx5/android/RimeIceStage2Test.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/androidTest/java/org/fcitx/fcitx5/android/RimeIceStage2Test.kt)
+  [app/src/androidTest/java/org/fcitx/fcitx5/android/RimeIceStage3Test.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/androidTest/java/org/fcitx/fcitx5/android/RimeIceStage3Test.kt)
 
-## 2. 当前 Rime Stage 1 的真实约束
+## 2. 不能偏的架构边界
 
-- 阶段一的实现边界以这两份文档为准：
-  [docs/superpowers/specs/2026-04-09-rime-ice-stage1-design.md](/Users/arc/AndroidStudioProjects/fcitx5-android/docs/superpowers/specs/2026-04-09-rime-ice-stage1-design.md)
-  [docs/superpowers/plans/2026-04-09-rime-ice-stage1.md](/Users/arc/AndroidStudioProjects/fcitx5-android/docs/superpowers/plans/2026-04-09-rime-ice-stage1.md)
-- `docs/superpowers/plans/拼音九宫格开发方案.md` 只是总背景和验收基线，不是阶段一直接实现依据。
-- 阶段一按首发项目处理，不做老用户迁移/升级逻辑。
-- 阶段一当前默认只 ship：
-  - `rime_ice`
-  - `double_pinyin`
-- 阶段一明确不 ship：
-  - `t9.schema.yaml`
-  - `lua/t9_preedit.lua`
-  - 其它九宫格专用资源
+### 2.1 九宫格主路线
 
-## 3. Rime 资源接入的硬规则
+- 唯一路线仍是：
+  `fcitx5-android -> Lua/t9_processor -> Rime-ice`
+- 前端可以复用 `fcitx5-android` 现有框架、UI 通道、候选栏和 service。
+- 前端不能拥有 T9 语义 authority，不要再做这些事：
+  - digits replay
+  - comment parser 驱动 rail
+  - 前端自己算拼音/候选
+  - 前端伪状态机替代引擎状态
 
-- `plugin/rime/src/main/cpp/rime-data/` 是唯一手工可编辑真源。
-- 不要再手改 `plugin/rime/src/main/assets/usr/share/rime-data/`。
-  这个目录应只由 `plugin:rime:assembleDebug` 刷新得到。
-- `default.yaml` 已收口进真源目录，不要再恢复 `plugin/rime/src/main/cpp/default.yaml` 这种双真源结构。
-- 现有真源目录刻意保持接近上游的目录层级：
+### 2.2 Rime 资源真源
+
+- 唯一手工可编辑真源：
+  [plugin/rime/src/main/cpp/rime-data](/Users/arc/AndroidStudioProjects/fcitx5-android/plugin/rime/src/main/cpp/rime-data)
+- 不要手改：
+  `plugin/rime/src/main/assets/usr/share/rime-data/`
+- `rime-data/` 目录结构必须保持上游层级，不能拍平：
   - `lua/`
   - `opencc/`
   - `cn_dicts/`
   - `en_dicts/`
-- 之前踩过的坑：
-  把这些目录拍平后，Lua 模块查找、OpenCC 配置查找、`import_tables` 相对路径都会出错。
 
-## 4. 已知有效的 Stage 1 运行时设计
+### 2.3 T9 authority 在哪里
 
-- `RimeBootstrap` 挂在 `READY` 路径，不挂 `firstRun`。
-- 逻辑必须幂等：
-  - `rime` 不可用时直接返回
-  - `rime` 已启用时直接返回
-  - `rime` 可用且未启用时，追加到 enabled IME 尾部
-- 不引入额外迁移状态、版本字段或 deploy 编排。
+- T9 真相源不在 rail UI，不在 comment，不在测试 helper。
+- 当前 authority 分层：
+  - session/runtime 真相：Rime + plugin.rime
+  - service/coordinator 编排：`FcitxInputMethodService` + `T9Coordinator`
+  - UI 投影：`KeyboardWindow` / `T9Keyboard` / rail component
 
-## 5. 已踩坑结论
+## 3. 当前稳定的 T9 关键事实
 
-- `connectedDebugAndroidTest` 不会自动帮你刷新独立插件 APK。
-  改了 `plugin/rime` 后，测试前通常需要显式安装：
-  `./gradlew :app:installDebug :plugin:rime:installDebug :app:installDebugAndroidTest`
-- 如果设备侧只跑主 app 和 androidTest、没更新 `plugin.rime`，你会看到“本地代码已修好，但设备日志仍像旧包”的假象。
-- `plugin/rime/build.gradle.kts` 里以前有 `usr/share/rime-data/opencc -> usr/share/opencc` 的 symlink 描述。
-  现在 `opencc/` 已直接内置进 `rime-data/`，这条 symlink 不能恢复，否则 `generateDataDescriptor` 会报：
-  `Symlink target cannot be path in files`
-- Rime Stage 1 资源集不能无脑带上全部大词库。
-  实际踩到过首次 deploy 时 app RSS 接近 1GB，被 lowmemorykiller 杀掉。
-- 已知对移动端首发路径过重的词库：
-  `cn_dicts/tencent.dict.yaml`
-  当前已从默认阶段一快照中移除。
+### 3.1 raw input 不是纯数字
 
-## 6. 调试与验证套路
+- 当前 stage2/stage3 使用的是代表字符 raw input，不是 Hamster 那种纯数字 `inputKeys`。
+- 代表字符 bucket：
+  - `'`
+  - `a d g j m p t w`
+- side rail 干预后，raw input 允许混入真实字母。
 
-### 6.1 本地构建
+### 3.2 schema 必须支持代表字符 bucket
 
-- Rime 插件资源打包：
-  `./gradlew :plugin:rime:assembleDebug`
-- bootstrap 单测：
-  `./gradlew :app:testDebugUnitTest --tests org.fcitx.fcitx5.android.core.RimeBootstrapTest`
+- 因为 Lua 送进 Rime 的不是纯数字，所以 `t9.schema.yaml` 必须显式补 bucket derive：
+  - `[abc] -> a`
+  - `[def] -> d`
+  - `[ghi] -> g`
+  - `[jkl] -> j`
+  - `[mno] -> m`
+  - `[pqrs] -> p`
+  - `[tuv] -> t`
+  - `[wxyz] -> w`
+- 不补这层，`94126` 会偏到错误候选路径。
 
-### 6.2 设备/模拟器安装
+### 3.3 `replaceInputRange(...)` 的真实边界
 
-- 推荐安装顺序：
+- 这是 stage3 关键 helper，但它不是 Hamster 同级 session replace 原语。
+- 它仍然是当前 app/runtime 暴露面上的 helper，不能把它误当成：
+  - display/preedit 坐标 API
+  - session-native in-place replace
+- confirmed-prefix 场景里，不能直接把 preedit 坐标喂给它。
+
+### 3.4 session debug snapshot 很重要
+
+- 已经有一条可用的只读 session 快照链：
+  - `plugin.rime::readDebugSnapshot(InputContext*)`
+  - `androidfrontend::readDebugSnapshot()`
+  - `Fcitx.readRimeDebugSnapshot()`
+- 后续 mixed-chain 或删除问题，不要只靠 `readInput()/preedit` 猜。
+- 优先同时看：
+  - `fcitx.readInput()/readCaret()`
+  - `inputPanelCached.preedit`
+  - `readRimeDebugSnapshot()`
+
+## 4. T9 产品行为硬规则
+
+### 4.1 删除键必须对齐成熟产品/Hamster
+
+- 删除顺序应该是：
+  1. 优先撤销最近一次固定拼音/rail 干预
+  2. 再回退已确认前缀
+  3. 再删 composing/raw input
+  4. 无可回退内容时，删除宿主输入框文字
+- `重输` 不是删除的一种，它必须走独立 reset 路径。
+
+### 4.2 side rail 的真实语义
+
+- side rail 不是 comment 展示栏。
+- side rail 只应展示真实可选的拼音分段干预候选。
+- 不能再展示 `agmmg/pgmg` 这类代表字符 token。
+- side rail 点击必须回到 `onT9SideRailSelected(...)`，不能偷走成删除/重输。
+
+### 4.3 候选测试不要用“包含文本”点击
+
+- 当前测试里拿到的候选常常是 `text + comment` 平铺串。
+- 不能再用“只要字符串包含 `北京` 就点”的方式做连续选词验收。
+- 更稳方式：
+  - `substringBefore(' ')`
+  - 或直接用结构化 `PagedCandidateSnapshot.candidates[i].text`
+
+## 5. 调试与验证套路
+
+### 5.1 安装顺序
+
+- 改了 `plugin/rime` 后，测试前通常要显式安装 3 个 APK：
   `./gradlew :app:installDebug :plugin:rime:installDebug :app:installDebugAndroidTest`
 - Debug 包名：
-  - 主应用：`org.fcitx.fcitx5.android.debug`
-  - 测试包：`org.fcitx.fcitx5.android.debug.test`
-  - Rime 插件：`org.fcitx.fcitx5.android.plugin.rime.debug`
+  - app：`org.fcitx.fcitx5.android.debug`
+  - test：`org.fcitx.fcitx5.android.debug.test`
+  - plugin：`org.fcitx.fcitx5.android.plugin.rime.debug`
 
-### 6.3 设备侧直接跑 instrumentation
+### 5.2 模拟器/真机最稳的跑法
 
-- 直接用 `adb am instrument` 比 `connectedDebugAndroidTest` 更稳，尤其在模拟器内存吃紧时。
-- 本机 `adb` 绝对路径：
+- 优先用单条 `adb shell am instrument ...`，不要默认 `connectedDebugAndroidTest`。
+- 本机 `adb`：
   `/Users/arc/Library/Android/sdk/platform-tools/adb`
-- 阶段一测试：
-  `/Users/arc/Library/Android/sdk/platform-tools/adb shell am instrument -w -e class org.fcitx.fcitx5.android.RimeIceStage1Test org.fcitx.fcitx5.android.debug.test/androidx.test.runner.AndroidJUnitRunner`
-- 通用输入链路测试：
-  `/Users/arc/Library/Android/sdk/platform-tools/adb shell am instrument -w -e class org.fcitx.fcitx5.android.FcitxTest org.fcitx.fcitx5.android.debug.test/androidx.test.runner.AndroidJUnitRunner`
+- 单条测试示例：
+  `/Users/arc/Library/Android/sdk/platform-tools/adb shell am instrument -w -e class org.fcitx.fcitx5.android.RimeIceStage3Test#serviceBackspaceDeletesHostInputWhenNoT9CompositionRemains org.fcitx.fcitx5.android.debug.test/androidx.test.runner.AndroidJUnitRunner`
 
-### 6.4 看日志时重点搜什么
+### 5.3 这次窗口确认过的“模拟器调试”经验
 
-- Rime 运行时错误：
-  `rime.fcitx-rime`
-- 常见关键信号：
-  - `module 'xxx' not found`
-  - `opencc config not found`
-  - `dictionary 'xxx' failed to compile`
-  - `source file '...' does not exist`
-  - `invalid metadata`
-  - `lowmemorykiller`
+- 不要并行往同一台模拟器发多条 instrumentation。
+  这会导致：
+  - `Process crashed`
+  - 误判成产品崩溃
+- 卡住或状态脏了时，先 force-stop：
+  - `adb shell am force-stop org.fcitx.fcitx5.android.debug`
+  - `adb shell am force-stop org.fcitx.fcitx5.android.debug.test`
+- 单条用例前先 `adb logcat -c`，再跑，定位更干净。
+- 如果测试在等 IME service、可见键盘、input connection：
+  - 先 `switchSystemImeToFcitx()`
+  - 再启动 `ClipboardEditActivity`
+  - 再等可见按钮或 service
+- 对 IME 交互类用例，最好先 `FcitxTestEnvironment.restart(resetData = true)`，再：
+  - `waitForEnabledIme("rime")`
+  - `useIme("rime")`
+  - `setRimeSchema("t9")`
 
-### 6.5 遇到 instrumentation “Process crashed” 时先判断两类问题
+### 5.4 删除键调试时最该先确认什么
 
-- 先看是不是资源/运行时错误：
-  搜 `rime.fcitx-rime`
-- 再看是不是系统直接杀进程：
-  搜 `lowmemorykiller`
+- 先确认红圈删除键是否真的进了 `onT9BackspaceRequested()`。
+- 不要一上来只修 reducer/service 语义。
+- 当前有一条专门的按钮入口验证：
+  `RimeIceStage3Test#tappingVisibleT9BackspaceKeyReachesServiceHandler`
+- 这次窗口踩实的一个坑：
+  “逻辑看起来改对了”不等于“红圈键真实点下去就生效”。
 
-## 7. 当前测试基建的几个重要事实
+### 5.5 当 `currentInputConnection` 让你误判时
 
-- `FcitxTestEnvironment.restart(resetData = true)` 会：
-  - 停止 daemon
-  - 删除 data
-  - 重启 fcitx
-  - 激活输入上下文
-  - 设置 `CapabilityFlags.DefaultFlags`
-  - `focus(true)`
-- `FcitxTestEnvironment.useIme(name)` 已封装：
-  - `setEnabledIme`
-  - `activateIme`
-  - 等待当前 IME 生效
-  - `focusOutIn`
-  - 清事件
-- 选候选时，优先用 `selectCandidateText(...)`，不要轻易退回 `select(0)`。
-  `select(0)` 对候选时序很脆弱，之前就导致过假失败。
-- 2026-04-10 起，`./gradlew :app:testDebugUnitTest` 在 [app/build.gradle.kts](/Users/arc/AndroidStudioProjects/fcitx5-android/app/build.gradle.kts) 里显式排除了 `org.fcitx.fcitx5.android.ThemeSerializationTest.version2`。
-  这个 case 测的是主题序列化 `version=2.0` 是否触发 migration，和 Rime 九宫格 stage2 无直接关联；
-  如果后续有人恢复这条测试，先确认是要修主题迁移逻辑，还是单纯移除阶段二验收里的历史豁免。
+- IME 重绑、EditText `setText()/setSelection()`、Activity 切换都会让 `currentInputConnection` 出现短暂空窗。
+- 这次窗口确认过：
+  - 有时红圈键事件已经到了 T9 删除链
+  - 但 `handleT9HostBackspace()` 当下拿到的 `currentInputConnection` 仍可能为空
+- 当前更稳的处理是：
+  - 宿主删除先复用 fcitx 现有 backspace 轮子兜底
+  - 不要因为 `currentInputConnection == null` 就直接吞掉
 
-## 8. 后续继续开发时建议先做的事
+### 5.6 instrumentation runner 的一个已知坑
 
-- 先读本文件，再读当前阶段对应的 spec 和 plan。
-- 改 `plugin/rime` 资源时，先确认是否破坏了上游目录结构。
-- 改完插件资源后，先 `assembleDebug`，再安装插件，再做设备验证。
-- 如果设备端现象和本地代码不一致，先怀疑“插件 APK 没更新到设备上”，不要先怀疑代码回退或测试坏了。
+- `app/build.gradle.kts` 里不要把 `junit:junit` 直接塞进 `androidTestImplementation`。
+- 在当前 `androidx.test:runner:1.7.0 + API 31` 组合下，会炸成：
+  `VerifyError ... org.junit.runners.Suite`
 
-## 9. Stage 2 Hard Rules
+## 6. 当前测试 helper 的重要边界
 
-- 第二阶段唯一路线是 `fcitx5-android -> Lua 脚本复刻 t9_processor -> Rime-ice`。
-- 前端不得拥有 T9 语义，不得自己做数字串转拼音、音节切分、comment 解释、rollback 状态机。
-- `t9_preedit.lua` 只能作为参考，不是第二阶段目标实现。
-- 第二阶段默认复用现有 `PagedCandidateEvent` 结构化候选通道，不默认重构 bulk/JNI/native 候选协议。
-- 第二阶段必须证明 `lua_processor@*fcitx5_t9_processor` 真正在 `engine/processors` 主链执行，不能只证明文件被打包。
+- `FcitxTestEnvironment.readRawInput()` 不是“纯 daemon raw input”。
+  它在 daemon raw 为空时会回退到 `inputPanelCached.preedit`。
+- 所以后续诊断要分开看：
+  - `fcitx.readInput()/readCaret()`
+  - `FcitxTestEnvironment.readRawInput()`
+  - `inputPanelCached.preedit`
+- `replaceRawInputRange(...)` 是 test-only 等价 helper，本质还是 `setInput + setCaret`。
+- 不要拿它证明 session-native replace 已经存在。
 
-## 10. Stage 2 Implementation Notes
+## 7. Hamster 相关结论
 
-- app 侧 schema bridge 实际落点在：
-  - [FcitxAPI.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/core/FcitxAPI.kt)
-  - [Fcitx.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/core/Fcitx.kt)
-  - [native-lib.cpp](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/cpp/native-lib.cpp)
-  - JNI 暴露名是 `currentSchemaId` / `setSchemaId`，Kotlin API 统一对外叫 `currentSchema()` / `setSchema()`
-- 设备侧最终稳定方案不是 DBus bridge。
-  Android 版 `lib/fcitx5` 当前是 `ENABLE_DBUS=OFF` 构建，直接在 app native 层调用 `fcitx::dbus::*` 会在完整安装构建时链接失败。
-  阶段二最终改为：
-  - Kotlin 侧用 runtime `usr/share/rime-data/*.schema.yaml` 建立 `schema_name <-> schema_id` 映射
-  - `setSchema()` 通过 status area schema 菜单 action 激活目标 schema
-  - `currentSchema()` 优先看 `subMode.name`，其次看 status area 里 `fcitx-rime-<schemaId>-...` 前缀的 option action
-- `KeyboardWindow` 现在以 `resolveLayout(editorClass, schemaId)` 作为唯一布局决策点；九键键盘只是 schema 的投影，不要再额外引入并行的 “T9 mode” 状态。
-- `T9Keyboard` 的数字键现在走普通字符键事件，不走前端自定义 T9 解释；`ABC` 退出键依赖 `KeyboardWindow` 恢复保存的非 `t9` schema。
-- `FcitxInputMethodService` 判断 `t9` 候选 paging 不能看 `uniqueName == "t9"`，也不能直接信任 display name。
-  当前稳定实现是 `currentIme().uniqueName == "rime"` 且 `currentSchema() == "t9"`。
-- inline 主候选栏的 stage2 接线是：
-  - [InputView.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/InputView.kt) 转发 `PagedCandidateEvent`
-  - [InputBroadcastReceiver.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/broadcast/InputBroadcastReceiver.kt) / [InputBroadcaster.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/broadcast/InputBroadcaster.kt) 增加 paged 广播
-  - [HorizontalCandidateComponent.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/candidates/horizontal/HorizontalCandidateComponent.kt) 优先消费结构化 `FcitxEvent.Candidate[]`
-  - [KawaiiBarComponent.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/bar/KawaiiBarComponent.kt) 也必须消费 `PagedCandidateEvent` 并推动 `KawaiiBarStateMachine` 进入 `Candidate` 态。
-    只让 `HorizontalCandidateComponent` 更新数据、不让 `KawaiiBarComponent` 响应 paged 候选，会出现“logcat 里已经有非空 `PagedCandidateEvent`，但九宫格候选栏仍然完全不显示”的假通路。
-- [fcitx5_t9_processor.lua](/Users/arc/AndroidStudioProjects/fcitx5-android/plugin/rime/src/main/cpp/rime-data/lua/fcitx5_t9_processor.lua) 目前是 stage2 baseline，不应在没有设备侧 smoke test 的前提下被视为“已经等价复刻 Hamster `t9_processor`”。
-  设备侧当前已确认 `94126` / `941126` 能进入 `t9` schema 并走 Lua processor，但 stage2 baseline 的 preedit 目前会出现空格分词（例如 `w g'a m`），后续阶段若要对齐更严格的展示语义，需要先明确这是不是目标行为。
-- stage2 instrumentation 新增文件：
-  - [RimeIceStage2Test.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/androidTest/java/org/fcitx/fcitx5/android/RimeIceStage2Test.kt)
-  - [FcitxTest.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/androidTest/java/org/fcitx/fcitx5/android/FcitxTest.kt) 新增了 `receiveFirstPagedCandidate()`、`waitForPagedCandidate()`、schema 等待/切换辅助和 runtime `t9.schema.yaml` patch helper
-- stage2 instrumentation 在设备侧有两个容易误判的点：
-  - `PagedCandidateEvent` 可能先发一个空快照，再发非空候选，测试不要直接断言“第一帧非空”
-  - stage2 baseline preedit 目前允许空格分词，因此测试断言应接受 `[a-z' ]+`，不要写死成无空格
-- 当前设备侧验证前置条件仍然是：
-  先安装 `:app`、`:plugin:rime`、`:app:androidTest` 三个 APK，再跑 `adb am instrument`。
-  2026-04-10 已在模拟器通过：
-  `/Users/arc/Library/Android/sdk/platform-tools/adb shell am instrument -w -e class org.fcitx.fcitx5.android.RimeIceStage2Test org.fcitx.fcitx5.android.debug.test/androidx.test.runner.AndroidJUnitRunner`
-- 2026-04-10 清数据回归又踩出两个实现层知识，后续不要再忘：
-  - [InputMethodListFragment.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/im/InputMethodListFragment.kt) 展示的是 `enabledIme()/availableIme()` 的输入法条目，不是 `default.yaml` 的 `schema_list`。
-    只把 `t9` 加进 `rime-data/default.yaml`，不会让“App-输入法”页面自然出现“中州韵九宫格”。
-    如果要在设置页暴露九宫格入口，必须像 [RimeInputMethodEntries.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/core/RimeInputMethodEntries.kt) 这样建一个 synthetic settings entry，并把“26 键启用状态 / 9 键启用状态”和 native `rime` 的真实启用状态分开持久化。
-  - 仅修设置页还不够，地球键枚举和长按输入法列表走的是 runtime switcher 路径，不会自动复用设置页的 synthetic entry。
-    这条链路必须统一通过 [RimeInputMethodSwitcher.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/core/RimeInputMethodSwitcher.kt) 把 enabled IME 扩展成 `rime`/`rime-t9` 的可切换列表，并在激活 `rime-t9` 时显式 `activateIme("rime") + setSchema("t9")`，激活普通 `rime` 时恢复记录下来的上一条非 `t9` schema。
-    否则就会出现“App-输入法页面有中州韵九宫格，但地球键和长按列表里没有，或者从九宫格切回 26 键时 schema 仍停在 `t9`”这类分叉状态。
-  - [CandidateItemUi.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/candidates/CandidateItemUi.kt) 的根节点是 `wrapContent` 候选项容器时，不要再给内部内容层塞 `matchParent` 子视图或依赖多子视图约束测量来显示普通候选。
-    这会让文本测量掉成 `0`，表现成“候选栏空白，但点空白位置仍可上屏”。
-    当前稳定解法是退回单一 `AutoScaleTextView`，用 `Spannable` 在一个视图里同时渲染 candidate text 和 comment，并用 [CandidateItemUiTest.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/androidTest/java/org/fcitx/fcitx5/android/input/candidates/CandidateItemUiTest.kt) 做设备侧测量回归。
+### 7.1 可以复刻什么
+
+- 应复刻 Hamster 的行为语义：
+  - rail 干预是改拼音路径，不是 commit
+  - 先选前缀，tail 继续收敛
+  - 删除优先回退最近干预
+  - mixed-chain 不断链
+
+### 7.2 不能机械照搬什么
+
+- Hamster 用的是更接近纯数字 `inputKeys + replaceInputKeys(...)` 的模型。
+- 当前仓不是这个真相源模型。
+- 不能直接把 Hamster 的实现细节原样抄到当前 app 层。
+
+### 7.3 `replace_input` 依赖事实
+
+- Hamster 的 `LibrimeKit` 头里有 `RimeReplaceInput(...) / replace_input(...)`。
+- 当前仓 vendored `librime` 和官方 `librime 1.12/1.14` 没这条 API。
+- 所以“Hamster 同级 session replace 原语”如果以后要做，意味着：
+  - 要么引入定制 API
+  - 要么维护补丁版 librime
+- 不要再误以为“升级官方 librime 版本”就自然有。
+
+## 8. 当前状态判断
+
+- stage3 技术主链已经打通很多，但“样例通过”不等于“产品真实可用”。
+- 后续窗口不要再只用计划样例、局部 instrumentation 或单点绿灯就宣称“阶段完成”。
+- 更可靠的验收顺序是：
+  1. 真实按钮入口
+  2. 删除/重输/rail 点击这些关键交互
+  3. 宿主输入框联动
+  4. 再看样例词链是否通过
+- 也就是说，后续以“成熟输入法可连续打字”为最高验收标准，不以“文档样例跑绿”替代产品验收。
+
+## 9. 常用命令
+
+- JVM 定向单测：
+  `./gradlew :app:testDebugUnitTest --tests org.fcitx.fcitx5.android.input.t9.T9PinyinResolverTest --tests org.fcitx.fcitx5.android.input.t9.T9SessionReducerTest --tests org.fcitx.fcitx5.android.input.t9.T9SessionBridgeTest`
+- 安装 app/plugin/androidTest：
+  `./gradlew :app:installDebug :plugin:rime:installDebug :app:installDebugAndroidTest`
+- 单条 stage3 instrumentation：
+  `/Users/arc/Library/Android/sdk/platform-tools/adb shell am instrument -w -e class org.fcitx.fcitx5.android.RimeIceStage3Test#<TestName> org.fcitx.fcitx5.android.debug.test/androidx.test.runner.AndroidJUnitRunner`
+- 清日志：
+  `/Users/arc/Library/Android/sdk/platform-tools/adb logcat -c`
+- 强制停包：
+  `/Users/arc/Library/Android/sdk/platform-tools/adb shell am force-stop org.fcitx.fcitx5.android.debug`
+  `/Users/arc/Library/Android/sdk/platform-tools/adb shell am force-stop org.fcitx.fcitx5.android.debug.test`

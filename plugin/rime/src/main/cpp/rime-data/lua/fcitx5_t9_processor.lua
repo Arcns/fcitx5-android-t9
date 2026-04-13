@@ -4,16 +4,16 @@ local kRejected = 0
 local kAccepted = 1
 local kNoop = 2
 
-local DIGIT_TO_PREEDIT = {
+local DIGIT_TO_INPUT = {
     ["1"] = "'",
-    ["2"] = "a",
-    ["3"] = "d",
-    ["4"] = "g",
-    ["5"] = "j",
-    ["6"] = "m",
-    ["7"] = "p",
-    ["8"] = "t",
-    ["9"] = "w",
+    ["2"] = "2",
+    ["3"] = "3",
+    ["4"] = "4",
+    ["5"] = "5",
+    ["6"] = "6",
+    ["7"] = "7",
+    ["8"] = "8",
+    ["9"] = "9",
 }
 
 local function is_plain_key(key)
@@ -67,7 +67,7 @@ function M.func(key, env)
         return kNoop
     end
 
-    context:push_input(DIGIT_TO_PREEDIT[digit])
+    context:push_input(DIGIT_TO_INPUT[digit])
     refresh_composition(context)
     return kAccepted
 end

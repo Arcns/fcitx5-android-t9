@@ -6,6 +6,7 @@
 #ifndef _FCITX_RIMEENGINE_H_
 #define _FCITX_RIMEENGINE_H_
 
+#include "rime_public.h"
 #include "rimesession.h"
 #include "rimestate.h"
 #include <cstdint>
@@ -153,6 +154,11 @@ public:
     void rimeStart(bool fullcheck);
 
     RimeState *state(InputContext *ic);
+    std::string readInput(InputContext *ic);
+    int readCaret(InputContext *ic);
+    std::string readDebugSnapshot(InputContext *ic);
+    void setInput(InputContext *ic, const std::string &input);
+    void setCaret(InputContext *ic, int caret);
     RimeSessionPool &sessionPool() { return sessionPool_; }
 
 #ifndef FCITX_RIME_NO_DBUS
@@ -183,6 +189,12 @@ private:
     void updateStatusArea(RimeSessionId session);
     void refreshSessionPoolPolicy();
     PropertyPropagatePolicy getSharedStatePolicy();
+
+    FCITX_ADDON_EXPORT_FUNCTION(RimeEngine, readInput);
+    FCITX_ADDON_EXPORT_FUNCTION(RimeEngine, readCaret);
+    FCITX_ADDON_EXPORT_FUNCTION(RimeEngine, readDebugSnapshot);
+    FCITX_ADDON_EXPORT_FUNCTION(RimeEngine, setInput);
+    FCITX_ADDON_EXPORT_FUNCTION(RimeEngine, setCaret);
 
     bool constructed_ = false;
     std::string sharedDataDir_;

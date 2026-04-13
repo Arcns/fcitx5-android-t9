@@ -33,8 +33,8 @@ abstract class GridPagingCandidateViewAdapter(theme: Theme) : PagingCandidateVie
     }
 
     fun measureWidth(position: Int): Float {
-        val candidate = getItem(position) ?: return 0f
-        return measuredWidths[candidate]
+        val entry = getItem(position) ?: return 0f
+        return measuredWidths[entry.candidate.text]
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): CandidateViewHolder {

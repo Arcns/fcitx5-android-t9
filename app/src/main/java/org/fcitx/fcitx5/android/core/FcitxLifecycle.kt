@@ -29,6 +29,7 @@ class FcitxLifecycleRegistry : FcitxLifecycle {
     override val currentState: FcitxLifecycle.State
         get() = internalState
 
+    @Volatile
     private var internalState = FcitxLifecycle.State.STOPPED
 
     override val lifecycleScope: CoroutineScope =

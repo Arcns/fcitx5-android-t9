@@ -13,6 +13,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.Icon
 import android.os.Build
+import android.util.Log
 import android.os.Bundle
 import android.os.SystemClock
 import android.text.InputType
@@ -44,6 +45,9 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.consumeEach
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.CapabilityFlags
@@ -55,6 +59,7 @@ import org.fcitx.fcitx5.android.core.KeyStates
 import org.fcitx.fcitx5.android.core.KeySym
 import org.fcitx.fcitx5.android.core.ScancodeMapping
 import org.fcitx.fcitx5.android.core.SubtypeManager
+import org.fcitx.fcitx5.android.core.TextFormatFlag
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.daemon.FcitxDaemon
 import org.fcitx.fcitx5.android.data.InputFeedbacks
@@ -65,6 +70,13 @@ import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.cursor.CursorRange
 import org.fcitx.fcitx5.android.input.cursor.CursorTracker
+import org.fcitx.fcitx5.android.input.t9.T9Coordinator
+import org.fcitx.fcitx5.android.input.t9.T9SessionCommand
+import org.fcitx.fcitx5.android.input.t9.executeT9SessionCommand
+import org.fcitx.fcitx5.android.input.t9.selectT9Candidate
+import org.fcitx.fcitx5.android.input.t9.T9ReadablePreview
+import org.fcitx.fcitx5.android.input.t9.T9SideRailEntry
+import org.fcitx.fcitx5.android.input.t9.T9UiState
 import org.fcitx.fcitx5.android.utils.InputMethodUtil
 import org.fcitx.fcitx5.android.utils.alpha
 import org.fcitx.fcitx5.android.utils.forceShowSelf
@@ -118,11 +130,29 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     private val composing = CursorRange()
     private var composingText = FormattedText.Empty
+    private val t9Coordinator = T9Coordinator()
+    private val _t9UiState = MutableStateFlow(T9UiState.Empty)
+    private val _t9PreeditState = MutableStateFlow<FcitxEvent.InputPanelEvent.Data?>(null)
+    private val _t9ModeActive = MutableStateFlow(false)
+    private var latestPagedCandidates = FcitxEvent.PagedCandidateEvent.Data.Empty
+    private var latestInputPanelForT9 = FcitxEvent.InputPanelEvent.Data()
 
     private fun resetComposingState() {
         composing.clear()
         composingText = FormattedText.Empty
     }
+
+    val t9UiState: StateFlow<T9UiState>
+        get() = _t9UiState.asStateFlow()
+
+    val t9PreeditState: StateFlow<FcitxEvent.InputPanelEvent.Data?>
+        get() = _t9PreeditState.asStateFlow()
+
+    val t9ModeActive: StateFlow<Boolean>
+        get() = _t9ModeActive.asStateFlow()
+
+    val isT9ModeActive: Boolean
+        get() = _t9ModeActive.value
 
     private var cursorUpdateIndex: Int = 0
 
@@ -139,7 +169,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     )
 
     private fun updateCandidatePagingMode() {
-        postFcitxJob {
+        fcitx.runIfReady {
             val editorInfo = currentInputEditorInfo
             val isTextInput = editorInfo.inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT
             val mode = if (inputDeviceMgr.isVirtualKeyboard) {
@@ -199,9 +229,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
      * [postFcitxJob] ensures that operations are executed sequentially.
      */
     fun postFcitxJob(block: suspend FcitxAPI.() -> Unit): Job {
-        val job = fcitx.lifecycleScope.launch(start = CoroutineStart.LAZY) {
-            fcitx.runOnReady(block)
-        }
+        val job = fcitx.lifecycleScope.launch(start = CoroutineStart.LAZY) { fcitx.runOnReady(block) }
         jobs.trySend(job)
         return job
     }
@@ -310,6 +338,21 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             is FcitxEvent.ClientPreeditEvent -> {
                 updateComposingText(event.data)
             }
+            is FcitxEvent.InputPanelEvent -> {
+                latestInputPanelForT9 = event.data
+                fcitx.runIfReady {
+                    refreshT9State(event.data)
+                }
+            }
+            is FcitxEvent.CandidateListEvent,
+            is FcitxEvent.PagedCandidateEvent -> {
+                if (event is FcitxEvent.PagedCandidateEvent) {
+                    latestPagedCandidates = event.data
+                }
+                fcitx.runIfReady {
+                    refreshT9State(latestInputPanelForT9)
+                }
+            }
             is FcitxEvent.DeleteSurroundingEvent -> {
                 val (before, after) = event.data
                 handleDeleteSurrounding(before, after)
@@ -323,6 +366,9 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
                     switchInputMethod(InputMethodUtil.componentName, subtype)
                 }
                 updateCandidatePagingMode()
+                fcitx.runIfReady {
+                    refreshT9State(inputPanelCached)
+                }
             }
             is FcitxEvent.SwitchInputMethodEvent -> {
                 val (reason) = event.data
@@ -336,6 +382,112 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
                 }
             }
             else -> {}
+        }
+    }
+
+    private suspend fun FcitxAPI.refreshT9State(inputPanel: FcitxEvent.InputPanelEvent.Data) {
+        val ime = currentIme()
+        val t9Active = ime.uniqueName == "rime" && currentSchema() == "t9"
+        _t9ModeActive.value = t9Active
+        if (!t9Active) {
+            _t9UiState.value = t9Coordinator.reset()
+            _t9PreeditState.value = null
+            latestPagedCandidates = FcitxEvent.PagedCandidateEvent.Data.Empty
+            latestInputPanelForT9 = FcitxEvent.InputPanelEvent.Data()
+            return
+        }
+
+        val rawInput = readInput()
+        val caret = readCaret()
+        val preedit = inputPanel.preedit.toString()
+        val state = t9Coordinator.sync(
+            rawInput = rawInput,
+            caret = caret,
+            preedit = preedit
+        )
+        _t9UiState.value = state
+        _t9PreeditState.value = buildT9PreeditState(inputPanel, state)
+    }
+
+    private fun buildT9PreeditState(
+        inputPanel: FcitxEvent.InputPanelEvent.Data,
+        state: T9UiState
+    ): FcitxEvent.InputPanelEvent.Data {
+        val livePreedit = inputPanel.preedit
+        val synthesizedPreview = T9ReadablePreview.render(
+            state = state,
+            livePreedit = livePreedit.toString(),
+            highlightedComment = highlightedCandidateComment()
+        )
+        val preview = when {
+            synthesizedPreview.isNotBlank() -> FormattedText(
+                strings = arrayOf(synthesizedPreview),
+                flags = intArrayOf(TextFormatFlag.NoFlag.flag),
+                cursor = synthesizedPreview.length
+            )
+            livePreedit.isNotEmpty() -> livePreedit
+            state.preedit.isBlank() -> FormattedText.Empty
+            else -> FormattedText(
+                strings = arrayOf(state.preedit),
+                flags = intArrayOf(TextFormatFlag.NoFlag.flag),
+                cursor = state.preedit.length
+            )
+        }
+        return FcitxEvent.InputPanelEvent.Data(
+            preedit = preview,
+            auxUp = inputPanel.auxUp,
+            auxDown = inputPanel.auxDown
+        )
+    }
+
+    private fun highlightedCandidateComment(): String {
+        val candidates = latestPagedCandidates.candidates
+        val cursorIndex = latestPagedCandidates.cursorIndex
+        if (cursorIndex !in candidates.indices) return ""
+        return candidates[cursorIndex].comment
+    }
+
+    private suspend fun FcitxAPI.executeT9Command(command: T9SessionCommand) {
+        executeT9SessionCommand(t9Coordinator.state, command)
+    }
+
+    fun onT9SideRailSelected(entry: T9SideRailEntry) {
+        postFcitxJob {
+            t9Coordinator.selectSideRail(entry)?.let { executeT9Command(it) }
+            refreshT9State(inputPanelCached)
+        }
+    }
+
+    fun onT9BackspaceRequested() {
+        debugT9BackspaceRequestCount += 1
+        postFcitxJob {
+            refreshT9State(inputPanelCached)
+            val command = t9Coordinator.onBackspace()
+            if (command == T9SessionCommand.DeleteHostTextBackward || shouldDeleteT9HostTextImmediately()) {
+                this@FcitxInputMethodService.handleT9HostBackspace()
+            } else {
+                executeT9Command(command)
+            }
+            refreshT9State(inputPanelCached)
+        }
+    }
+
+    fun onT9RetypeRequested() {
+        postFcitxJob {
+            t9Coordinator.onRetype()?.let { executeT9Command(it) }
+            refreshT9State(inputPanelCached)
+        }
+    }
+
+    fun selectCandidateFromUi(index: Int) {
+        postFcitxJob {
+            if (isT9ModeActive) {
+                t9Coordinator.rememberRestorePoint()
+                selectT9Candidate(index, t9Coordinator.state)
+                refreshT9State(inputPanelCached)
+            } else {
+                select(index)
+            }
         }
     }
 
@@ -380,6 +532,55 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         } else {
             currentInputConnection.commitText("", 0)
         }
+    }
+
+    private fun handleT9HostBackspace() {
+        val ic = currentInputConnection
+        if (ic == null) {
+            handleBackspaceKey()
+            return
+        }
+        val selectedText = ic.getSelectedText(0)?.toString().orEmpty()
+        if (selectedText.isNotEmpty()) {
+            ic.commitText("", 0)
+            return
+        }
+
+        val before = ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
+        val after = ic.getTextAfterCursor(1, 0)?.toString().orEmpty()
+        if (before.isEmpty()) {
+            return
+        }
+        if ((before + after) in cursorCenteredPairSymbols) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                ic.deleteSurroundingTextInCodePoints(1, 1)
+            } else {
+                ic.deleteSurroundingText(1, 1)
+            }
+            return
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            ic.deleteSurroundingTextInCodePoints(1, 0)
+        } else {
+            ic.deleteSurroundingText(1, 0)
+        }
+    }
+
+    private fun shouldDeleteT9HostTextImmediately(): Boolean {
+        val state = _t9UiState.value
+        if (state.rawInput.isNotBlank() ||
+            state.engineInput.isNotBlank() ||
+            state.interventionCheckpoint != null
+        ) {
+            return false
+        }
+        if (_t9PreeditState.value?.preedit?.toString().orEmpty().isNotBlank()) {
+            return false
+        }
+        val ic = currentInputConnection ?: return false
+        return ic.getSelectedText(0)?.isNotEmpty() == true ||
+            ic.getTextBeforeCursor(1, 0)?.isNotEmpty() == true
     }
 
     private fun handleReturnKey() {
@@ -1108,5 +1309,20 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     @Suppress("ConstPropertyName")
     companion object {
         const val DeleteSurroundingFlag = "org.fcitx.fcitx5.android.DELETE_SURROUNDING"
+        private val cursorCenteredPairSymbols = setOf(
+            "()",
+            "[]",
+            "{}",
+            "<>",
+            "“”",
+            "‘’",
+            "（）",
+            "【】",
+            "《》",
+            "「」",
+            "『』"
+        )
+        @Volatile
+        var debugT9BackspaceRequestCount: Int = 0
     }
 }

@@ -8,6 +8,7 @@
 #include "notifications_public.h"
 #include "rimeaction.h"
 #include "rimestate.h"
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <ctime>
@@ -40,6 +41,7 @@
 #include <list>
 #include <memory>
 #include <rime_api.h>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -114,6 +116,17 @@ rime_api_t *EnsureRimeApi() {
         throw std::runtime_error("Failed to get Rime API");
     }
     return api;
+}
+
+RimeState *rawInputBridgeState(RimeEngine *engine, InputContext *ic) {
+    if (!ic) {
+        return nullptr;
+    }
+    // Android instrumentation can observe a live Rime state on the active
+    // input context before inputMethodEngine(ic) resolves back to this engine.
+    // The raw-input bridge only needs that state/session, so don't reject it on
+    // the stricter engine identity check alone.
+    return engine->state(ic);
 }
 
 } // namespace
@@ -571,6 +584,171 @@ RimeState *RimeEngine::state(InputContext *ic) {
     }
     return ic->propertyFor(&factory_);
 }
+
+std::string RimeEngine::readInput(InputContext *ic) {
+    auto *state = rawInputBridgeState(this, ic);
+    if (!state || !api_ || api_->is_maintenance_mode() ||
+        !RIME_API_AVAILABLE(api_, get_input)) {
+        return "";
+    }
+    auto session = state->session(false);
+    if (!session) {
+        return "";
+    }
+    const char *input = api_->get_input(session);
+    return input ? std::string(input) : std::string();
+}
+
+int RimeEngine::readCaret(InputContext *ic) {
+    auto *state = rawInputBridgeState(this, ic);
+    if (!state || !api_ || api_->is_maintenance_mode() ||
+        !RIME_API_AVAILABLE(api_, get_caret_pos)) {
+        return 0;
+    }
+    auto session = state->session(false);
+    if (!session) {
+        return 0;
+    }
+    return static_cast<int>(api_->get_caret_pos(session));
+}
+
+std::string RimeEngine::readDebugSnapshot(InputContext *ic) {
+    auto escape = [](const char *value) {
+        std::string text = value ? std::string(value) : std::string();
+        std::string escaped;
+        escaped.reserve(text.size() * 2);
+        constexpr char hex[] = "0123456789ABCDEF";
+        for (unsigned char ch : text) {
+            switch (static_cast<char>(ch)) {
+            case '\n':
+                escaped += "\\n";
+                break;
+            case '\r':
+                escaped += "\\r";
+                break;
+            case '\t':
+                escaped += "\\t";
+                break;
+            default:
+                if (ch < 0x20 || ch >= 0x7F) {
+                    escaped += "\\x";
+                    escaped += hex[(ch >> 4) & 0x0F];
+                    escaped += hex[ch & 0x0F];
+                } else {
+                    escaped += static_cast<char>(ch);
+                }
+                break;
+            }
+        }
+        return escaped;
+    };
+
+    std::ostringstream out;
+    auto *state = rawInputBridgeState(this, ic);
+    out << "state=" << (state ? "present" : "null") << '\n';
+    out << "apiPresent=" << (api_ ? "true" : "false") << '\n';
+    out << "maintenanceMode="
+        << ((api_ && api_->is_maintenance_mode()) ? "true" : "false") << '\n';
+    out << "input=" << '\n';
+    out << "caret=0" << '\n';
+    out << "isComposing=unknown" << '\n';
+    out << "schemaId=" << '\n';
+    out << "schemaName=" << '\n';
+    out << "compositionPreedit=" << '\n';
+    out << "compositionLength=0" << '\n';
+    out << "compositionCursorPos=0" << '\n';
+    out << "compositionSelStart=0" << '\n';
+    out << "compositionSelEnd=0" << '\n';
+    out << "commitTextPreview=" << '\n';
+    out << "menuNumCandidates=0" << '\n';
+    out << "highlightedCandidateIndex=0" << '\n';
+    if (!state || !api_ || api_->is_maintenance_mode()) {
+        return out.str();
+    }
+
+    auto session = state->session(false);
+    out << "session=" << session << '\n';
+    if (!session) {
+        return out.str();
+    }
+
+    std::ostringstream details;
+    if (RIME_API_AVAILABLE(api_, get_input)) {
+        details << "input=" << escape(api_->get_input(session)) << '\n';
+    }
+    if (RIME_API_AVAILABLE(api_, get_caret_pos)) {
+        details << "caret=" << static_cast<int>(api_->get_caret_pos(session)) << '\n';
+    }
+    if (RIME_API_AVAILABLE(api_, get_status)) {
+        RIME_STRUCT(RimeStatus, status);
+        if (api_->get_status(session, &status)) {
+            details << "isComposing=" << (status.is_composing ? "true" : "false") << '\n';
+            details << "schemaId=" << escape(status.schema_id) << '\n';
+            details << "schemaName=" << escape(status.schema_name) << '\n';
+            api_->free_status(&status);
+        }
+    }
+    if (RIME_API_AVAILABLE(api_, get_context)) {
+        RIME_STRUCT(RimeContext, context);
+        if (api_->get_context(session, &context)) {
+            details << "compositionPreedit=" << escape(context.composition.preedit) << '\n';
+            details << "compositionLength=" << context.composition.length << '\n';
+            details << "compositionCursorPos=" << context.composition.cursor_pos << '\n';
+            details << "compositionSelStart=" << context.composition.sel_start << '\n';
+            details << "compositionSelEnd=" << context.composition.sel_end << '\n';
+            details << "commitTextPreview=" << escape(context.commit_text_preview) << '\n';
+            details << "menuNumCandidates=" << context.menu.num_candidates << '\n';
+            details << "highlightedCandidateIndex=" << context.menu.highlighted_candidate_index << '\n';
+            api_->free_context(&context);
+        }
+    }
+    return out.str() + details.str();
+}
+
+void RimeEngine::setInput(InputContext *ic, const std::string &input) {
+    auto *state = rawInputBridgeState(this, ic);
+    if (!state || !api_ || api_->is_maintenance_mode() ||
+        !RIME_API_AVAILABLE(api_, set_input)) {
+        return;
+    }
+    auto session = state->session(true);
+    if (!session) {
+        return;
+    }
+    int currentCaret = 0;
+    if (RIME_API_AVAILABLE(api_, get_caret_pos)) {
+        currentCaret = static_cast<int>(api_->get_caret_pos(session));
+    }
+    api_->set_input(session, input.c_str());
+    if (RIME_API_AVAILABLE(api_, set_caret_pos)) {
+        api_->set_caret_pos(
+            session, static_cast<size_t>(
+                         std::clamp(currentCaret, 0, static_cast<int>(input.size()))));
+    }
+    state->updateUI(ic, false);
+}
+
+void RimeEngine::setCaret(InputContext *ic, int caret) {
+    auto *state = rawInputBridgeState(this, ic);
+    if (!state || !api_ || api_->is_maintenance_mode() ||
+        !RIME_API_AVAILABLE(api_, set_caret_pos)) {
+        return;
+    }
+    auto session = state->session(true);
+    if (!session) {
+        return;
+    }
+    size_t inputSize = 0;
+    if (RIME_API_AVAILABLE(api_, get_input)) {
+        const char *input = api_->get_input(session);
+        inputSize = input ? std::strlen(input) : 0;
+    }
+    api_->set_caret_pos(
+        session, static_cast<size_t>(
+                     std::clamp(caret, 0, static_cast<int>(inputSize))));
+    state->updateUI(ic, false);
+}
+
 
 std::string RimeEngine::subMode(const InputMethodEntry & /*entry*/,
                                 InputContext &ic) {

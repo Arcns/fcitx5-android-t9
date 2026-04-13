@@ -44,15 +44,16 @@ open class PreeditUi(
         CursorSpan(ctx, theme.keyTextColor, upView.paint.fontMetricsInt)
     }
 
-    private fun createTextView() = textView {
+    private fun createTextView(tagName: String) = textView {
+        tag = tagName
         setTextColor(theme.keyTextColor)
         textSize = 16f
         setupTextView?.invoke(this)
     }
 
-    private val upView = createTextView()
+    private val upView = createTextView("fcitx-preedit-top")
 
-    private val downView = createTextView()
+    private val downView = createTextView("fcitx-preedit-bottom")
 
     var visible = false
         private set

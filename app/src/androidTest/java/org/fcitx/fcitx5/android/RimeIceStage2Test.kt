@@ -7,12 +7,18 @@ package org.fcitx.fcitx5.android
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.core.data.DataManager
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.BeforeClass
 import org.junit.Test
 
@@ -119,6 +125,71 @@ class RimeIceStage2Test {
     }
 
     @Test
+    fun representativeBucketInputStillConvergesToXiAnPath() = runBlocking {
+        assertCandidatesContain(input = "94126", expected = "西安")
+    }
+
+    @Test
+    fun delimiterInputStillConvergesAndCommitsXiAn() = runBlocking {
+        assertCandidatesContain(input = "941126", expected = "西安")
+        selectCandidateContaining("西安")
+
+        val commit = FcitxTestEnvironment.receiveFirstCommitString()?.data?.text
+        assertTrue("Expected commit to contain 西安, got: $commit", !commit.isNullOrBlank() && "西安" in commit)
+    }
+
+    @Test
+    fun representativeBucketInputStillConvergesToTiAnPath() = runBlocking {
+        assertCandidatesContain(input = "84126", expected = "提案")
+    }
+
+    @Test
+    fun continuousSelectionKeepsTailConvergingForBeijingDiTieZhan() = runBlocking {
+        FcitxTestEnvironment.restart(resetData = true)
+        FcitxTestEnvironment.waitForEnabledIme("rime")
+        FcitxTestEnvironment.useIme("rime")
+        FcitxTestEnvironment.setRimeSchema("t9")
+
+        FcitxTestEnvironment.sendString("234546413484319426", intervalMs = 100)
+        FcitxTestEnvironment.clearEvents()
+        selectCandidateExactly("北京")
+        val commit = pollCommitString()
+
+        val candidateTexts = waitForCandidatesMatching(limit = 30) { texts ->
+            texts.any { it.replace(" ", "").contains("地铁") || it.replace(" ", "").contains("站") }
+        }
+
+        if (candidateTexts.none { it.replace(" ", "").contains("地铁") || it.replace(" ", "").contains("站") }) {
+            val preedit = FcitxTestEnvironment.fcitx.inputPanelCached.preedit.toString()
+            val rawInput = FcitxTestEnvironment.readRawInput()
+            fail(
+                "Selecting 北京 should keep tail converging toward 地铁/站; " +
+                    "commit=$commit rawInput=$rawInput preedit=$preedit candidates=$candidateTexts"
+            )
+        }
+    }
+
+    @Test
+    fun continuousSelectionCommitsBeijingDiTieZhanStepByStep() = runBlocking {
+        FcitxTestEnvironment.restart(resetData = true)
+        FcitxTestEnvironment.waitForEnabledIme("rime")
+        FcitxTestEnvironment.useIme("rime")
+        FcitxTestEnvironment.setRimeSchema("t9")
+
+        FcitxTestEnvironment.sendString("234546413484319426", intervalMs = 100)
+        selectCandidateExactly("北京")
+        selectCandidateExactly("地铁")
+        FcitxTestEnvironment.clearEvents()
+        selectCandidateExactly("站")
+
+        val commit = pollCommitString()
+        assertTrue(
+            "Expected step-by-step selection to commit 北京地铁站, got: $commit",
+            !commit.isNullOrBlank() && "北京地铁站" in commit
+        )
+    }
+
+    @Test
     fun t9KeyboardLifecycleRestoresPreviousSchema() = runBlocking {
         FcitxTestEnvironment.restart(resetData = true)
         FcitxTestEnvironment.waitForEnabledIme("rime")
@@ -155,4 +226,78 @@ class RimeIceStage2Test {
             FcitxTestEnvironment.setRimeSchema("t9")
         }
     }
+
+    private suspend fun assertCandidatesContain(input: String, expected: String) {
+        FcitxTestEnvironment.restart(resetData = true)
+        FcitxTestEnvironment.waitForEnabledIme("rime")
+        FcitxTestEnvironment.useIme("rime")
+        FcitxTestEnvironment.setRimeSchema("t9")
+
+        FcitxTestEnvironment.sendString(input, intervalMs = 100)
+        val candidateTexts = FcitxTestEnvironment.waitForCandidateTexts(
+            predicate = { texts ->
+                texts.any { it.replace(" ", "").contains(expected) }
+            },
+            limit = 30
+        )
+
+        if (candidateTexts.none { it.replace(" ", "").contains(expected) }) {
+            val preedit = FcitxTestEnvironment.fcitx.inputPanelCached.preedit.toString()
+            fail("$input should converge to $expected; preedit=$preedit candidates=$candidateTexts")
+        }
+    }
+
+    private suspend fun selectCandidateContaining(expected: String, limit: Int = 30) {
+        repeat(50) {
+            val candidates = FcitxTestEnvironment.fcitx.getCandidates(0, limit).filter { it.isNotBlank() }
+            val index = candidates.indexOfFirst { it.replace(" ", "").contains(expected) }
+            if (index >= 0) {
+                assertTrue("Failed to select candidate containing '$expected'", FcitxTestEnvironment.fcitx.select(index))
+                return
+            }
+            delay(100)
+        }
+        val preedit = FcitxTestEnvironment.fcitx.inputPanelCached.preedit.toString()
+        fail("Timed out waiting to select candidate containing '$expected'; preedit=$preedit")
+    }
+
+    private suspend fun selectCandidateExactly(expected: String, limit: Int = 30) {
+        repeat(50) {
+            val candidates = FcitxTestEnvironment.fcitx.getCandidates(0, limit).filter { it.isNotBlank() }
+            val index = candidates.indexOfFirst { candidateTextOf(it) == expected }
+            if (index >= 0) {
+                assertTrue("Failed to select exact candidate '$expected'", FcitxTestEnvironment.fcitx.select(index))
+                return
+            }
+            delay(100)
+        }
+        val preedit = FcitxTestEnvironment.fcitx.inputPanelCached.preedit.toString()
+        val candidates = FcitxTestEnvironment.fcitx.getCandidates(0, limit).joinToString()
+        fail("Timed out waiting to select exact candidate '$expected'; preedit=$preedit candidates=[$candidates]")
+    }
+
+    private suspend fun waitForCandidatesMatching(
+        limit: Int = 20,
+        predicate: (List<String>) -> Boolean
+    ): List<String> {
+        repeat(50) {
+            val candidates = FcitxTestEnvironment.fcitx.getCandidates(0, limit).filter { it.isNotBlank() }
+            if (predicate(candidates)) {
+                return candidates
+            }
+            delay(100)
+        }
+        return FcitxTestEnvironment.fcitx.getCandidates(0, limit).filter { it.isNotBlank() }
+    }
+
+    private suspend fun pollCommitString(timeoutMs: Long = 1_500L): String? =
+        withTimeoutOrNull(timeoutMs) {
+            FcitxTestEnvironment.fcitxEventChannel
+                .receiveAsFlow()
+                .mapNotNull { (it as? FcitxEvent.CommitStringEvent)?.data?.text }
+                .firstOrNull()
+        }
+
+    private fun candidateTextOf(candidate: String): String =
+        candidate.substringBefore(' ')
 }

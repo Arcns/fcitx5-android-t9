@@ -52,6 +52,49 @@ interface FcitxAPI {
 
     suspend fun sendKey(sym: KeySym, states: KeyStates, code: Int = 0, up: Boolean = false, timestamp: Int = -1)
 
+    suspend fun readInput(): String
+
+    suspend fun readCaret(): Int
+
+    suspend fun readRimeDebugSnapshot(): String = ""
+
+    suspend fun setInput(input: String)
+
+    suspend fun setCaret(caret: Int)
+
+    suspend fun replaceInputRange(start: Int, endExclusive: Int, replacement: String) {
+        require(start >= 0) { "start must be non-negative" }
+        require(endExclusive >= start) { "endExclusive must be >= start" }
+        val input = resolvedReplaceInput(endExclusive)
+        require(start <= input.length) {
+            "start must be within current input length"
+        }
+        require(endExclusive <= input.length) {
+            "endExclusive must be within current input length"
+        }
+        setInput(input.replaceRange(start, endExclusive, replacement))
+        setCaret(start + replacement.length)
+    }
+
+    private suspend fun resolvedReplaceInput(requiredLength: Int): String {
+        val bridgedInput = readInput()
+        if (requiredLength <= bridgedInput.length) {
+            return bridgedInput
+        }
+        if (inputMethodEntryCached.uniqueName != "rime") {
+            return bridgedInput
+        }
+
+        val normalizedPreedit = inputPanelCached.preedit
+            .toString()
+            .replace(" ", "")
+        return if (requiredLength <= normalizedPreedit.length) {
+            normalizedPreedit
+        } else {
+            bridgedInput
+        }
+    }
+
     suspend fun select(idx: Int): Boolean
     suspend fun isEmpty(): Boolean
     suspend fun reset()

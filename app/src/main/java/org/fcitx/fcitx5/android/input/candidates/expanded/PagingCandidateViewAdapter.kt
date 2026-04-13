@@ -11,18 +11,25 @@ import androidx.recyclerview.widget.DiffUtil
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.candidates.CandidateItemUi
 import org.fcitx.fcitx5.android.input.candidates.CandidateViewHolder
+import org.fcitx.fcitx5.android.input.candidates.IndexedCandidate
 
 open class PagingCandidateViewAdapter(val theme: Theme) :
-    PagingDataAdapter<String, CandidateViewHolder>(diffCallback) {
+    PagingDataAdapter<IndexedCandidate, CandidateViewHolder>(diffCallback) {
 
     companion object {
-        private val diffCallback = object : DiffUtil.ItemCallback<String>() {
-            override fun areItemsTheSame(oldItem: String, newItem: String): Boolean {
-                return oldItem === newItem
+        private val diffCallback = object : DiffUtil.ItemCallback<IndexedCandidate>() {
+            override fun areItemsTheSame(
+                oldItem: IndexedCandidate,
+                newItem: IndexedCandidate
+            ): Boolean {
+                return oldItem == newItem
             }
 
-            override fun areContentsTheSame(oldItem: String, newItem: String): Boolean {
-                return oldItem.contentEquals(newItem)
+            override fun areContentsTheSame(
+                oldItem: IndexedCandidate,
+                newItem: IndexedCandidate
+            ): Boolean {
+                return oldItem == newItem
             }
         }
     }
@@ -40,9 +47,10 @@ open class PagingCandidateViewAdapter(val theme: Theme) :
     }
 
     override fun onBindViewHolder(holder: CandidateViewHolder, position: Int) {
-        val text = getItem(position)!!
-        holder.ui.text.text = text
-        holder.text = text
-        holder.idx = position + offset
+        val entry = getItem(position)!!
+        holder.ui.update(entry.candidate)
+        holder.text = entry.candidate.text
+        holder.candidate = entry.candidate
+        holder.idx = entry.sourceIndex
     }
 }

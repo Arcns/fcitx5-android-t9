@@ -59,7 +59,23 @@
 - [HorizontalCandidateComponent.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/candidates/horizontal/HorizontalCandidateComponent.kt)
 - [BaseExpandedCandidateWindow.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/candidates/expanded/window/BaseExpandedCandidateWindow.kt)
 - [NumberKeyboard.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/NumberKeyboard.kt)
+- [KeyboardWindow.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyboardWindow.kt)
 - [CommonKeyActionListener.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/CommonKeyActionListener.kt)
+
+### 3.4 当前 stage2 raw input 现实
+
+第三阶段不是在一张白纸上复刻 Hamster。
+
+当前 stage2 已经存在一个必须显式继承的现实前提：
+
+- `1-9` 数字键按下后，Lua processor 推进到 Rime composition 的不是原始数字串
+- 当前 raw input 实际是代表字符输入串：`' / a / d / g / j / m / p / t / w`
+- 因此 Hamster 可以直接围绕“数字 raw input”做推导，我们这里则必须围绕“stage2 代表字符 raw input + T9 数字分组语义”做推导
+
+这意味着：
+
+- Hamster 参考的是交互语义和状态模型
+- 不是要求第三阶段必须把 raw input 表示法回退成纯数字串
 
 ## 4. 主流九宫格的核心问题
 
@@ -118,6 +134,8 @@ Hamster 的核心参考点是：
 - 写入方式是 `replaceInputKeys(...)`
 - 删除时优先撤销最近一次 side rail 替换
 
+在本项目里，对应语义不是直接寻找一个同名底层 API，而是基于 `read input + read caret + set input + set caret` 封装出等价的 `replaceInputRange(...)` helper。
+
 ### 5.3 需求 3：T9 输入串
 
 顶部这条不是原始数字串回显，也不是本地随便拼一条字符串。
@@ -133,6 +151,7 @@ Hamster 的核心参考点是：
 - 只复用 `PreeditComponent` / `PreeditUi`
 - 不额外创造新的顶部 UI 容器
 - 不把 side rail comment 直接镜像成顶部文本
+- `comment` 允许作为顶部预览 refine 的辅助信号，但不能回退成 side rail authority
 
 ### 5.4 需求 4：分段选词、逐段消耗输入串
 
@@ -166,6 +185,7 @@ Hamster 的参考价值在于：
 - `PagedCandidateEvent`
 - 横向候选栏
 - 展开候选页
+- 现有候选长按 action menu 语义
 
 不能再把 side rail 数据和主候选点击逻辑绑死在同一份 comment parser 上。
 
@@ -202,26 +222,35 @@ Hamster 的参考价值在于：
 - 现有 service 生命周期
 - 现有 `RecyclerView` / adapter 体系
 
+键盘承载约束也一并写死：
+
+- side rail 必须作为 T9 键盘底盘的一部分挂在 `KeyboardWindow` 的 T9 专用容器内
+- 不能再作为 `InputView` 外侧兄弟视图外挂出来
+- 这样才能同时满足“左辅助栏 + 中间主键区 + 右功能列”的整体验收口径
+
 ### 6.2 新增最小能力
 
 只有一条新增硬能力必须补：
 
-- raw input / caret / replace input 的窄 bridge
+- raw input / caret / set input / set caret 的窄 bridge
 
 理由：
 
 - Hamster 的关键语义依赖 `replaceInputKeys(...)`
 - side rail 和删除恢复都离不开真实 composition 输入串
 - 这不是另造协议，而是把 librime 已有能力桥接进当前工程
-- bridge 的命名和能力边界应尽量对齐当前 librime / fcitx 已有 API，只暴露：
+- 当前 librime 现成提供的是：
   - 读取 input
   - 读取 caret
-  - replace input
+  - set input
+  - set caret
+- 第三阶段应在 android frontend 公共接口、JNI glue、Kotlin API 上补齐这 4 个原子操作，再在 app 层封装一个 `replaceInputRange(...)` helper
+- bridge 的命名和能力边界应尽量对齐当前 librime / fcitx 已有 API，不把 helper 误写成“底层原生已有的 replace-input 单接口”
 - 不额外扩展新的协议层或抽象层
 
 ### 6.3 会话层
 
-`T9Coordinator` 仍然保留，但职责重写为：
+`T9Coordinator` 需要在 stage2 基线之上重新引入，但职责必须按新方案重写为：
 
 - 管理当前 T9 会话状态
 - 协调 side rail 替换
@@ -229,10 +258,17 @@ Hamster 的参考价值在于：
 - 管理删除 / 回退 checkpoint
 - 向 `InputView`、`PreeditComponent`、候选栏暴露可订阅状态
 
+接线边界也必须固定：
+
+- T9 模式下由 coordinator 驱动 `PreeditComponent`
+- 非 T9 模式保持现有 `InputPanelEvent` -> `PreeditComponent` 链路不动
+
 它不再负责：
 
 - 以 `PagedCandidate.comment` 为 authority 推断路径
 - 把 side rail 点击退化为 digits rewrite + replay
+
+它应被视为第三阶段重新新建的会话协调层，而不是沿用上一轮错误实现的类壳子。
 
 ### 6.4 side rail 数据层
 
@@ -245,7 +281,7 @@ Hamster 的参考价值在于：
 
 `comment` 的新角色仅限于：
 
-- 顶部预览辅助
+- 顶部预览 refine 辅助
 - 运行时观测
 - instrumentation 断言辅助
 
@@ -277,6 +313,7 @@ checkpoint 不能只存“当前 rawDigits 快照”。
 - 真实键盘布局被 runtime 断言为“左辅助栏 + 中间 `1-9` 主键区 + 右功能列”
 - `1` 键 runtime 断言为分词 `'`
 - 真实 side rail 点击改写了 composition 输入串
+- 真实 raw input / caret 在 side rail 干预前后按预期变化
 - 顶部 T9 输入串被 runtime 断言为真实拼音预览，而不是数字串或 side rail comment 直出
 - 真实候选在目标路径上收敛
 - 真实连续选词链路成立
@@ -294,10 +331,12 @@ checkpoint 不能只存“当前 rawDigits 快照”。
 
 - 验证选中 side rail 首字段后，第二字段候选明显分流
 - 不能只验证“side rail 出现了某个选中态”
+- 验证第一次 side rail 干预前后 raw input 与 caret 的变化符合 replacement window 预期
 
 #### 连续选词
 
 - 验证先选前段后，后段仍在正确 tail 上继续收敛
+- 验证主候选点击接管后，现有候选长按 action menu 语义未回归
 
 #### 连续选词 + 干预混合链路
 

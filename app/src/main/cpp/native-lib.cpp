@@ -327,6 +327,35 @@ public:
         p_frontend->call<fcitx::IAndroidFrontend::repositionCursor>(position);
     }
 
+    std::string readInput() {
+        return p_frontend->call<fcitx::IAndroidFrontend::readInput>();
+    }
+
+    int readCaret() {
+        return p_frontend->call<fcitx::IAndroidFrontend::readCaret>();
+    }
+
+    std::string readRimeDebugSnapshot() {
+        if (!p_frontend) {
+            return "nativeFrontend=false\n";
+        }
+        const auto snapshot =
+            p_frontend->call<fcitx::IAndroidFrontend::readDebugSnapshot>();
+        return fcitx::stringutils::concat("nativeFrontend=true\n",
+                                          "frontendCallResultSize=",
+                                          std::to_string(snapshot.size()), "\n",
+                                          snapshot);
+    }
+
+    void setInput(const std::string &input) {
+        p_frontend->call<fcitx::IAndroidFrontend::setInput>(input);
+    }
+
+    void setCaret(int caret) {
+        p_frontend->call<fcitx::IAndroidFrontend::setCaret>(caret);
+    }
+
+
     void toggleInputMethod() {
         p_instance->toggle();
     }
@@ -1047,6 +1076,42 @@ JNIEXPORT void JNICALL
 Java_org_fcitx_fcitx5_android_core_Fcitx_repositionCursor(JNIEnv *env, jclass clazz, jint position) {
     FCITX_DEBUG() << "repositionCursor: to " << position;
     Fcitx::Instance().repositionCursor(position);
+}
+
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_org_fcitx_fcitx5_android_core_Fcitx_readFcitxInput(JNIEnv *env, jclass clazz) {
+    RETURN_VALUE_IF_NOT_RUNNING(env->NewStringUTF(""))
+    const auto input = Fcitx::Instance().readInput();
+    return env->NewStringUTF(input.c_str());
+}
+
+extern "C"
+JNIEXPORT jint JNICALL
+Java_org_fcitx_fcitx5_android_core_Fcitx_readFcitxCaret(JNIEnv *env, jclass clazz) {
+    RETURN_VALUE_IF_NOT_RUNNING(0)
+    return Fcitx::Instance().readCaret();
+}
+
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_org_fcitx_fcitx5_android_core_Fcitx_readFcitxRimeDebugSnapshot(JNIEnv *env, jclass clazz) {
+    const auto snapshot = Fcitx::Instance().readRimeDebugSnapshot();
+    return env->NewStringUTF(snapshot.c_str());
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_org_fcitx_fcitx5_android_core_Fcitx_setFcitxInput(JNIEnv *env, jclass clazz, jstring input) {
+    RETURN_IF_NOT_RUNNING
+    Fcitx::Instance().setInput(CString(env, input));
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_org_fcitx_fcitx5_android_core_Fcitx_setFcitxCaret(JNIEnv *env, jclass clazz, jint caret) {
+    RETURN_IF_NOT_RUNNING
+    Fcitx::Instance().setCaret(caret);
 }
 
 extern "C"

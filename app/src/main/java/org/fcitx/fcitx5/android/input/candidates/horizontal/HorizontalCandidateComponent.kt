@@ -32,6 +32,7 @@ import org.fcitx.fcitx5.android.input.bar.ExpandButtonStateMachine.TransitionEve
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fcitx.fcitx5.android.input.broadcast.InputBroadcastReceiver
 import org.fcitx.fcitx5.android.input.candidates.CandidateViewHolder
+import org.fcitx.fcitx5.android.input.candidates.IndexedCandidate
 import org.fcitx.fcitx5.android.input.candidates.expanded.decoration.FlexboxVerticalDecoration
 import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateMode.AlwaysFillWidth
 import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateMode.AutoFillWidth
@@ -105,7 +106,7 @@ class HorizontalCandidateComponent :
                     flexGrow = layoutFlexGrow
                 }
                 holder.itemView.setOnClickListener {
-                    fcitx.launchOnReady { it.select(holder.idx) }
+                    service.selectCandidateFromUi(holder.idx)
                 }
                 holder.itemView.setOnLongClickListener {
                     showCandidateActionMenu(holder)
@@ -210,7 +211,7 @@ class HorizontalCandidateComponent :
             if (candidates.isEmpty()) {
                 adapter.updateCandidates(emptyArray<FcitxEvent.Candidate>(), total)
             } else {
-                adapter.updateCandidates(adapter.candidates, total)
+                adapter.updateIndexedCandidates(adapter.indexedCandidates, total)
             }
         } else {
             adapter.updateCandidates(
@@ -247,7 +248,10 @@ class HorizontalCandidateComponent :
             }
         }
         val total = if (adapter.total > 0) adapter.total else candidates.size
-        adapter.updateCandidates(candidates, total)
+        val initial = candidates.mapIndexed { index, candidate ->
+            IndexedCandidate(candidate = candidate, sourceIndex = index)
+        }
+        adapter.updateIndexedCandidates(initial.toTypedArray(), total)
         if (candidates.isEmpty()) {
             refreshExpanded(0)
         }

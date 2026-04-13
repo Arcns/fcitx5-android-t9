@@ -166,6 +166,71 @@ object FcitxTestEnvironment {
         return ""
     }
 
+    suspend fun waitForRawInput(predicate: (String) -> Boolean): String {
+        repeat(50) {
+            val rawInput = readRawInput()
+            if (predicate(rawInput)) return rawInput
+            delay(100)
+        }
+        Assert.fail("Timed out waiting for raw input to match predicate")
+        return ""
+    }
+
+    suspend fun waitForDaemonRawInput(predicate: (String) -> Boolean): String {
+        repeat(50) {
+            val rawInput = fcitx.readInput()
+            if (predicate(rawInput)) return rawInput
+            delay(100)
+        }
+        Assert.fail(
+            "Timed out waiting for daemon raw input to match predicate; " +
+                "daemonRawInput=${fcitx.readInput()} inputPanelPreedit=${fcitx.inputPanelCached.preedit} " +
+                "snapshot=<${fcitx.readRimeDebugSnapshot()}>"
+        )
+        return ""
+    }
+
+    suspend fun waitForCompositionToClear() {
+        repeat(50) {
+            val daemonRawInput = fcitx.readInput()
+            val inputPanelPreedit = fcitx.inputPanelCached.preedit.toString()
+            if (daemonRawInput.isBlank() && inputPanelPreedit.isBlank()) {
+                return
+            }
+            delay(100)
+        }
+        Assert.fail(
+            "Timed out waiting for composition to clear; " +
+                "daemonRawInput=${fcitx.readInput()} inputPanelPreedit=${fcitx.inputPanelCached.preedit} " +
+                "snapshot=<${fcitx.readRimeDebugSnapshot()}>"
+        )
+    }
+
+    suspend fun readRawInput(): String {
+        val daemonRawInput = fcitx.readInput()
+        if (daemonRawInput.isNotBlank()) return daemonRawInput
+
+        val panelRawInput = fcitx.inputPanelCached.preedit
+            .toString()
+            .replace(" ", "")
+        if (panelRawInput.isNotBlank()) return panelRawInput
+
+        return ""
+    }
+
+    suspend fun replaceRawInputRange(start: Int, endExclusive: Int, replacement: String) {
+        val rawInput = readRawInput()
+        require(start >= 0) { "start must be non-negative" }
+        require(endExclusive >= start) { "endExclusive must be >= start" }
+        require(endExclusive <= rawInput.length) {
+            "endExclusive must be within current raw input length"
+        }
+
+        val updated = rawInput.replaceRange(start, endExclusive, replacement)
+        fcitx.setInput(updated)
+        fcitx.setCaret(start + replacement.length)
+    }
+
     suspend fun setRimeSchema(schemaId: String) {
         fcitx.setSchema(schemaId)
         waitForRimeSchema(schemaId)
@@ -236,6 +301,29 @@ object FcitxTestEnvironment {
                 " label=${currentIme.subMode.label}; status=[$statusArea]; preedit=$preedit;" +
                 " inputPanelPreedit=$inputPanel; candidates=[$available]"
         )
+    }
+
+    suspend fun waitForCandidateTexts(
+        predicate: (List<String>) -> Boolean,
+        limit: Int = 20
+    ): List<String> {
+        repeat(50) {
+            val candidates = fcitx.getCandidates(0, limit).filter { it.isNotBlank() }
+            if (predicate(candidates)) {
+                return candidates
+            }
+            delay(100)
+        }
+        val currentIme = fcitx.currentIme()
+        val preedit = fcitx.clientPreeditCached
+        val inputPanel = fcitx.inputPanelCached.preedit
+        val available = fcitx.getCandidates(0, limit).joinToString()
+        Assert.fail(
+            "Candidates did not match predicate; ime=${currentIme.uniqueName}/${currentIme.subMode.name}" +
+                " label=${currentIme.subMode.label}; preedit=$preedit;" +
+                " inputPanelPreedit=$inputPanel; candidates=[$available]"
+        )
+        return emptyList()
     }
 
     suspend fun <T> withPatchedRuntimeRimeData(

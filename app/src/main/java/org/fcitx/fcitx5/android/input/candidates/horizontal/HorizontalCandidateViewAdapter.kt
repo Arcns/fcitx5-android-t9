@@ -11,6 +11,7 @@ import androidx.annotation.CallSuper
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.flexbox.FlexboxLayoutManager
 import org.fcitx.fcitx5.android.core.FcitxEvent
+import org.fcitx.fcitx5.android.input.candidates.IndexedCandidate
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.candidates.CandidateItemUi
 import org.fcitx.fcitx5.android.input.candidates.CandidateViewHolder
@@ -26,22 +27,35 @@ open class HorizontalCandidateViewAdapter(val theme: Theme) :
         setHasStableIds(true)
     }
 
-    var candidates: Array<FcitxEvent.Candidate> = arrayOf()
+    var indexedCandidates: Array<IndexedCandidate> = arrayOf()
         private set
+
+    val candidates: Array<FcitxEvent.Candidate>
+        get() = indexedCandidates.map { it.candidate }.toTypedArray()
 
     var total = -1
         private set
 
     @SuppressLint("NotifyDataSetChanged")
     fun updateCandidates(data: Array<FcitxEvent.Candidate>, total: Int) {
-        this.candidates = data
+        updateIndexedCandidates(
+            data.mapIndexed { index, candidate ->
+                IndexedCandidate(candidate = candidate, sourceIndex = index)
+            }.toTypedArray(),
+            total
+        )
+    }
+
+    @SuppressLint("NotifyDataSetChanged")
+    fun updateIndexedCandidates(data: Array<IndexedCandidate>, total: Int) {
+        this.indexedCandidates = data
         this.total = total
         notifyDataSetChanged()
     }
 
-    override fun getItemCount() = candidates.size
+    override fun getItemCount() = indexedCandidates.size
 
-    override fun getItemId(position: Int) = candidates.getOrNull(position).hashCode().toLong()
+    override fun getItemId(position: Int) = indexedCandidates.getOrNull(position).hashCode().toLong()
 
     @CallSuper
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): CandidateViewHolder {
@@ -56,11 +70,11 @@ open class HorizontalCandidateViewAdapter(val theme: Theme) :
 
     @CallSuper
     override fun onBindViewHolder(holder: CandidateViewHolder, position: Int) {
-        val candidate = candidates[position]
-        holder.ui.update(candidate)
-        holder.text = candidate.text
-        holder.candidate = candidate
-        holder.idx = position
+        val entry = indexedCandidates[position]
+        holder.ui.update(entry.candidate)
+        holder.text = entry.candidate.text
+        holder.candidate = entry.candidate
+        holder.idx = entry.sourceIndex
     }
 
 }

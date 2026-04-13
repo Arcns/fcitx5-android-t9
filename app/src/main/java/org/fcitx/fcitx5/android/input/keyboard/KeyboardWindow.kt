@@ -11,10 +11,13 @@ import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
 import androidx.transition.Slide
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.CapabilityFlags
+import org.fcitx.fcitx5.android.core.FcitxKeyMapping
 import org.fcitx.fcitx5.android.core.InputMethodEntry
 import org.fcitx.fcitx5.android.core.RimeInputMethodEntries
 import org.fcitx.fcitx5.android.core.RimeInputMethodSwitcher
@@ -49,7 +52,14 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
     private val bar: KawaiiBarComponent by manager.must()
     private val returnKeyDrawable: ReturnKeyDrawableComponent by manager.must()
 
-    companion object : EssentialWindow.Key
+    companion object : EssentialWindow.Key {
+        @Volatile
+        var debugKeyActionCount: Int = 0
+        @Volatile
+        var debugT9BackspaceInterceptCount: Int = 0
+        @Volatile
+        var debugLastKeyAction: String = ""
+    }
 
     override val key: EssentialWindow.Key
         get() = KeyboardWindow
@@ -68,8 +78,10 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
         }
 
     private lateinit var keyboardView: FrameLayout
+    private lateinit var keyboardHost: FrameLayout
+    private lateinit var t9KeyboardHost: FrameLayout
 
-    private val keyboards: HashMap<String, BaseKeyboard> by lazy {
+    private val keyboards: HashMap<String, View> by lazy {
         hashMapOf(
             TextKeyboard.Name to TextKeyboard(context, theme),
             NumberKeyboard.Name to NumberKeyboard(context, theme),
@@ -81,12 +93,52 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
     private var currentSchemaId = ""
     private var layoutRefreshGeneration = 0L
     private var lastSymbolType: String by AppPrefs.getInstance().internal.lastSymbolLayout
+    private var punctuationMapping: Map<String, String> = emptyMap()
+    private var t9StateJob: Job? = null
 
-    private val currentKeyboard: BaseKeyboard? get() = keyboards[currentKeyboardName]
+    private val currentKeyboard: View? get() = keyboards[currentKeyboardName]
+    private val currentT9Keyboard: T9Keyboard? get() = currentKeyboard as? T9Keyboard
+    private val t9Keyboard: T9Keyboard? get() = keyboards[T9Keyboard.Name] as? T9Keyboard
+    private val isT9KeyboardContext: Boolean
+        get() = currentSchemaId == T9Keyboard.SchemaId || currentKeyboardName == T9Keyboard.Name
+
+    private fun applyT9RailState(keyboard: T9Keyboard) {
+        val state = service.t9UiState.value
+        if (!service.isT9ModeActive || state.sideRailEntries.isEmpty()) {
+            keyboard.submitRailPunctuation(punctuationMapping)
+        } else {
+            keyboard.submitRailCandidates(state.sideRailEntries)
+        }
+    }
+
+    private fun isAuthoritativeT9Context(): Boolean {
+        if (isT9KeyboardContext) return true
+        return runCatching {
+            fcitx.runImmediately {
+                currentIme().uniqueName == "rime" && currentSchema() == T9Keyboard.SchemaId
+            }
+        }.getOrDefault(false)
+    }
 
     private val keyActionListener = KeyActionListener { it, source ->
+        debugKeyActionCount += 1
+        debugLastKeyAction = it.toString()
         if (it is KeyAction.LayoutSwitchAction) {
-            switchLayout(it.act)
+            when (it.act) {
+                T9Keyboard.RetypeAction -> t9Keyboard?.requestRetype()
+                T9Keyboard.BackspaceAction -> {
+                    debugT9BackspaceInterceptCount += 1
+                    service.onT9BackspaceRequested()
+                }
+                else -> switchLayout(it.act)
+            }
+        } else if (
+            isAuthoritativeT9Context() &&
+            it is KeyAction.SymAction &&
+            it.sym.sym == FcitxKeyMapping.FcitxKey_BackSpace
+        ) {
+            debugT9BackspaceInterceptCount += 1
+            service.onT9BackspaceRequested()
         } else {
             commonKeyActionListener.listener.onKeyAction(it, source)
         }
@@ -99,29 +151,123 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
     // This will be called EXACTLY ONCE
     override fun onCreateView(): View {
         keyboardView = context.frameLayout(R.id.keyboard_view)
+        keyboardHost = context.frameLayout()
+        t9KeyboardHost = context.frameLayout().apply {
+            visibility = View.GONE
+        }
+        keyboardView.apply {
+            add(keyboardHost, lParams(matchParent, matchParent))
+            add(t9KeyboardHost, lParams(matchParent, matchParent))
+        }
         attachLayout(TextKeyboard.Name)
         return keyboardView
     }
 
     private fun detachCurrentLayout() {
         currentKeyboard?.also {
-            it.onDetach()
-            keyboardView.removeView(it)
-            it.keyActionListener = null
-            it.popupActionListener = null
+            when (it) {
+                is BaseKeyboard -> {
+                    it.onDetach()
+                    it.keyActionListener = null
+                    it.popupActionListener = null
+                }
+                is T9Keyboard -> {
+                    it.onDetach()
+                    it.keyActionListener = null
+                    it.popupActionListener = null
+                }
+            }
+            keyboardHost.removeView(it)
+            t9KeyboardHost.removeView(it)
+        }
+    }
+
+    private fun hostFor(target: String): FrameLayout {
+        return if (target == T9Keyboard.Name) t9KeyboardHost else keyboardHost
+    }
+
+    private fun updateInputMethodOnCurrentKeyboard(ime: InputMethodEntry) {
+        currentKeyboard?.let {
+            when (it) {
+                is BaseKeyboard -> it.onInputMethodUpdate(ime)
+                is T9Keyboard -> it.onInputMethodUpdate(ime)
+            }
+        }
+    }
+
+    private fun updateHostVisibility(target: String) {
+        keyboardHost.visibility = if (target == T9Keyboard.Name) View.GONE else View.VISIBLE
+        t9KeyboardHost.visibility = if (target == T9Keyboard.Name) View.VISIBLE else View.GONE
+    }
+
+    private fun bindCurrentKeyboard(ime: InputMethodEntry? = null) {
+        currentKeyboard?.also {
+            when (it) {
+                is BaseKeyboard -> {
+                    it.keyActionListener = keyActionListener
+                    it.popupActionListener = popupActionListener
+                    it.onAttach()
+                    it.onReturnDrawableUpdate(returnKeyDrawable.resourceId)
+                    it.onInputMethodUpdate(ime ?: fcitx.runImmediately { inputMethodEntryCached })
+                }
+                is T9Keyboard -> {
+                    it.keyActionListener = KeyActionListener { action, source ->
+                        when {
+                            action is KeyAction.LayoutSwitchAction &&
+                                action.act == T9Keyboard.RetypeAction -> {
+                                it.requestRetype()
+                            }
+                            action is KeyAction.LayoutSwitchAction &&
+                                action.act == T9Keyboard.BackspaceAction -> {
+                                debugT9BackspaceInterceptCount += 1
+                                service.onT9BackspaceRequested()
+                            }
+                            action is KeyAction.SymAction &&
+                                action.sym.sym == FcitxKeyMapping.FcitxKey_BackSpace -> {
+                                debugT9BackspaceInterceptCount += 1
+                                service.onT9BackspaceRequested()
+                            }
+                            else -> keyActionListener.onKeyAction(action, source)
+                        }
+                    }
+                    it.popupActionListener = popupActionListener
+                    it.onRailItemClickListener = { item ->
+                        when (item.kind) {
+                            org.fcitx.fcitx5.android.input.t9.T9SideRailComponent.Kind.Candidate -> {
+                                item.entry?.let(service::onT9SideRailSelected)
+                            }
+                            org.fcitx.fcitx5.android.input.t9.T9SideRailComponent.Kind.Punctuation -> {
+                                commonKeyActionListener.listener.onKeyAction(
+                                    KeyAction.CommitAction(item.text),
+                                    KeyActionListener.Source.Keyboard
+                                )
+                            }
+                        }
+                    }
+                    it.onRetypeRequested = service::onT9RetypeRequested
+                    it.onAttach()
+                    it.onReturnDrawableUpdate(returnKeyDrawable.resourceId)
+                    it.onInputMethodUpdate(ime ?: fcitx.runImmediately { inputMethodEntryCached })
+                    it.updatePunctuationMapping(punctuationMapping)
+                    applyT9RailState(it)
+                }
+            }
         }
     }
 
     private fun attachLayout(target: String, ime: InputMethodEntry? = null) {
         currentKeyboardName = target
         currentKeyboard?.let {
-            it.keyActionListener = keyActionListener
-            it.popupActionListener = popupActionListener
-            keyboardView.apply { add(it, lParams(matchParent, matchParent)) }
-            it.onAttach()
-            it.onReturnDrawableUpdate(returnKeyDrawable.resourceId)
-            it.onInputMethodUpdate(ime ?: fcitx.runImmediately { inputMethodEntryCached })
+            hostFor(target).addView(
+                it,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
         }
+        updateHostVisibility(target)
+        bindCurrentKeyboard(ime)
     }
 
     private fun resolveLayout(editorClass: Int, schemaId: String): String {
@@ -158,7 +304,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
             lastSymbolType = target
         }
         if (target == currentKeyboardName) {
-            ime?.let { currentKeyboard?.onInputMethodUpdate(it) }
+            ime?.let { updateInputMethodOnCurrentKeyboard(it) }
             return
         }
         detachCurrentLayout()
@@ -228,27 +374,55 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
     }
 
     override fun onPunctuationUpdate(mapping: Map<String, String>) {
-        currentKeyboard?.onPunctuationUpdate(mapping)
+        punctuationMapping = mapping
+        currentKeyboard?.let {
+            when (it) {
+                is BaseKeyboard -> it.onPunctuationUpdate(mapping)
+                is T9Keyboard -> it.onPunctuationUpdate(mapping)
+            }
+        }
     }
 
     override fun onReturnKeyDrawableUpdate(resourceId: Int) {
-        currentKeyboard?.onReturnDrawableUpdate(resourceId)
+        currentKeyboard?.let {
+            when (it) {
+                is BaseKeyboard -> it.onReturnDrawableUpdate(resourceId)
+                is T9Keyboard -> it.onReturnDrawableUpdate(resourceId)
+            }
+        }
     }
 
     override fun onAttached() {
-        currentKeyboard?.let {
-            it.keyActionListener = keyActionListener
-            it.popupActionListener = popupActionListener
-            it.onAttach()
+        if (t9StateJob == null) {
+            t9StateJob = service.lifecycleScope.launch {
+                service.t9UiState.collectLatest { state ->
+                    val keyboard = keyboards[T9Keyboard.Name] as? T9Keyboard ?: return@collectLatest
+                    applyT9RailState(keyboard)
+                }
+            }
         }
+        bindCurrentKeyboard()
         notifyBarLayoutChanged()
     }
 
     override fun onDetached() {
+        t9StateJob?.cancel()
+        t9StateJob = null
         currentKeyboard?.let {
-            it.onDetach()
-            it.keyActionListener = null
-            it.popupActionListener = null
+            when (it) {
+                is BaseKeyboard -> {
+                    it.onDetach()
+                    it.keyActionListener = null
+                    it.popupActionListener = null
+                }
+                is T9Keyboard -> {
+                    it.onDetach()
+                    it.keyActionListener = null
+                    it.popupActionListener = null
+                    it.onRailItemClickListener = null
+                    it.onRetypeRequested = null
+                }
+            }
         }
         popup.dismissAll()
     }

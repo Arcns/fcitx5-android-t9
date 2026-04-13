@@ -1,0 +1,14 @@
+# Rime table
+# coding: utf-8
+#@/db_name	custom_phrase_t9.txt
+#@/db_type	tabledb
+#
+# T9 专用短语：编码使用九宫格数字，给 mixed-chain 关键锚点提供稳定置顶。
+#
+# 以 Tab 分割：词汇<Tab>编码<Tab>权重
+#
+# 此行之后不能写注释
+
+重庆	246647464	100
+火车	486243	100
+北京	2345464	100

@@ -223,6 +223,12 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
     ) =
         withFcitxContext { sendKeySymToFcitx(sym.sym, states.toInt(), code, up, timestamp) }
 
+    override suspend fun readInput(): String = withFcitxContext { readFcitxInput().orEmpty() }
+    override suspend fun readCaret(): Int = withFcitxContext { readFcitxCaret() }
+    override suspend fun readRimeDebugSnapshot(): String = withFcitxContext { readFcitxRimeDebugSnapshot().orEmpty() }
+    override suspend fun setInput(input: String) = withFcitxContext { setFcitxInput(input) }
+    override suspend fun setCaret(caret: Int) = withFcitxContext { setFcitxCaret(caret) }
+
     override suspend fun select(idx: Int): Boolean = withFcitxContext { selectCandidate(idx) }
     override suspend fun isEmpty(): Boolean = withFcitxContext { isInputPanelEmpty() }
     override suspend fun reset() = withFcitxContext { resetInputContext() }
@@ -428,6 +434,21 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
 
         @JvmStatic
         external fun sendKeySymToFcitx(sym: Int, state: Int, code: Int, up: Boolean, timestamp: Int)
+
+        @JvmStatic
+        external fun readFcitxInput(): String?
+
+        @JvmStatic
+        external fun readFcitxCaret(): Int
+
+        @JvmStatic
+        external fun readFcitxRimeDebugSnapshot(): String?
+
+        @JvmStatic
+        external fun setFcitxInput(input: String)
+
+        @JvmStatic
+        external fun setFcitxCaret(caret: Int)
 
         @JvmStatic
         external fun selectCandidate(idx: Int): Boolean

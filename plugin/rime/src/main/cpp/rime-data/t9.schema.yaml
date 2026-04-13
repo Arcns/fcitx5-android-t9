@@ -48,6 +48,8 @@ engine:
     - fallback_segmentor
   translators:
     - punct_translator
+    - lua_translator@*t9_single_digit_candidates
+    - lua_translator@*t9_literal_digit_tail_candidates
     - script_translator
     - lua_translator@*date_translator # 时间、日期、星期
     - table_translator@custom_phrase # 自定义短语 custom_phrase_t9.txt
@@ -71,6 +73,7 @@ recognizer:
 
 translator:
   prism: t9
+  enable_completion: true
   spelling_hints: 100
   comment_format: []
   # dictionary_exclude: [肏屄, 鸡巴]  # 如有屏蔽 NSFW 词汇需求 librime >= 1.14.0 等价于从 .dict.yaml 中删除对应词条，但不影响组句和用户词库。
@@ -100,8 +103,17 @@ key_binder:
 speller:
   alphabet: zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONMLKJIHGFEDCBA9876543210=
   initials: zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONMLKJIHGFEDCBA9876543210=
+  delimiter: " '"  # 空格和单引号都应继续作为音节分隔符，避免 mixed-chain tail 把 `'` 走成标点。
   algebra:
     # ### 超级简拼
+    - abbrev/^([abc]).+$/2/ # 单键前缀直接命中 a/b/c 桶，避免 `2` 只收敛到完整音节 a
+    - abbrev/^([def]).+$/3/
+    - abbrev/^([ghi]).+$/4/
+    - abbrev/^([jkl]).+$/5/
+    - abbrev/^([mno]).+$/6/
+    - abbrev/^([pqrs]).+$/7/
+    - abbrev/^([tuv]).+$/8/
+    - abbrev/^([wxyz]).+$/9/
     - abbrev/^([a-z]).+$/$1/ # 超级简拼
     - abbrev/^([zcs]h).+$/$1/ # 超级简拼中，zh ch sh 视为整体（ch'sh → 城市），而不是像这样分开（c'h's'h → 吃好睡好）。
     - derive/^([nl])ve$/$1ue/

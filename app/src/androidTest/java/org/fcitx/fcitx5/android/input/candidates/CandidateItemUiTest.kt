@@ -4,12 +4,16 @@
  */
 package org.fcitx.fcitx5.android.input.candidates
 
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.view.View
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.AndroidJUnit4
 import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
+import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateViewAdapter
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import splitties.dimensions.dp
@@ -37,5 +41,22 @@ class CandidateItemUiTest {
 
         assertTrue(ui.text.measuredWidth > 0)
         assertTrue(ui.root.measuredWidth > ui.root.minimumWidth)
+    }
+
+    @Test
+    fun horizontalCandidatesKeepSingleRowItemHeight() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val adapter = HorizontalCandidateViewAdapter(ThemeManager.activeTheme)
+        lateinit var holder: CandidateViewHolder
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val parent = FrameLayout(context)
+            holder = adapter.onCreateViewHolder(parent, 0)
+        }
+
+        assertEquals(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            holder.itemView.layoutParams.height
+        )
     }
 }

@@ -12,10 +12,19 @@
 #include <fcitx/inputpanel.h>
 #include <fcitx/statusarea.h>
 #include <fcitx-utils/event.h>
+#include "../../../../../plugin/rime/src/main/cpp/fcitx5-rime/src/rime_public.h"
 
 #include "androidfrontend.h"
 
 namespace fcitx {
+
+namespace {
+
+AddonInstance *rimeAddon(AndroidFrontend *frontend) {
+    return frontend->instance()->addonManager().addon("rime", true);
+}
+
+} // namespace
 
 class AndroidInputContext : public InputContextV2 {
 public:
@@ -399,6 +408,62 @@ void AndroidFrontend::repositionCursor(int position) {
     activeIC_->invokeAction(event);
 }
 
+std::string AndroidFrontend::readInput() {
+    if (!activeIC_) {
+        return "";
+    }
+    auto *rime = rimeAddon(this);
+    if (!rime) {
+        return "";
+    }
+    return rime->call<fcitx::IRimeEngine::readInput>(activeIC_);
+}
+
+int AndroidFrontend::readCaret() {
+    if (!activeIC_) {
+        return 0;
+    }
+    auto *rime = rimeAddon(this);
+    if (!rime) {
+        return 0;
+    }
+    return rime->call<fcitx::IRimeEngine::readCaret>(activeIC_);
+}
+
+std::string AndroidFrontend::readDebugSnapshot() {
+    if (!activeIC_) {
+        return "frontendActiveIc=false\n";
+    }
+    auto *rime = rimeAddon(this);
+    if (!rime) {
+        return "frontendActiveIc=true\nrimeAddon=false\n";
+    }
+    return std::string("frontendActiveIc=true\nrimeAddon=true\n") +
+           rime->call<fcitx::IRimeEngine::readDebugSnapshot>(activeIC_);
+}
+
+void AndroidFrontend::setInput(const std::string &input) {
+    if (!activeIC_) {
+        return;
+    }
+    auto *rime = rimeAddon(this);
+    if (!rime) {
+        return;
+    }
+    rime->call<fcitx::IRimeEngine::setInput>(activeIC_, input);
+}
+
+void AndroidFrontend::setCaret(int caret) {
+    if (!activeIC_) {
+        return;
+    }
+    auto *rime = rimeAddon(this);
+    if (!rime) {
+        return;
+    }
+    rime->call<fcitx::IRimeEngine::setCaret>(activeIC_, caret);
+}
+
 void AndroidFrontend::focusInputContext(bool focus) {
     if (!activeIC_) return;
     if (focus) {
@@ -455,6 +520,9 @@ void AndroidFrontend::showToast(const std::string &s) {
 
 void AndroidFrontend::setCandidatePagingMode(const int mode) {
     pagingMode_ = mode;
+    if (!activeIC_) {
+        return;
+    }
     if (mode == 0) {
         activeIC_->updateCandidatesBulk();
     } else {
