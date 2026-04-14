@@ -9,6 +9,8 @@ object RimeInputMethodEntries {
     const val Rime = "rime"
     const val RimeT9 = "rime-t9"
     const val T9Schema = "t9"
+    const val RimeDisplayName = "拼音26键"
+    const val T9DisplayName = "拼音9键"
 
     data class SettingsEntries(
         val available: List<InputMethodEntry>,
@@ -43,22 +45,26 @@ object RimeInputMethodEntries {
         rimeEnabled: Boolean,
         t9Enabled: Boolean,
         t9Available: Boolean,
-        t9DisplayName: String = "Rime T9"
+        t9DisplayName: String = T9DisplayName
     ): SettingsEntries {
         val rime = available.firstOrNull { it.uniqueName == Rime }
             ?: return SettingsEntries(available = available, enabled = enabled)
+        val displayRime = displayRimeEntry(rime)
+        val displayT9Name = T9DisplayName
         if (!t9Available) {
             return SettingsEntries(
-                available = available,
-                enabled = enabled.filterNot { it.uniqueName == RimeT9 }
+                available = available.map { if (it.uniqueName == Rime) displayRime else it },
+                enabled = enabled.filterNot { it.uniqueName == RimeT9 }.map {
+                    if (it.uniqueName == Rime) displayRime else it
+                }
             )
         }
-        val t9Entry = syntheticT9Entry(rime, t9DisplayName)
-        val expandedAvailable = available + t9Entry
+        val t9Entry = syntheticT9Entry(rime, displayT9Name)
+        val expandedAvailable = available.map { if (it.uniqueName == Rime) displayRime else it } + t9Entry
         val nonRimeEnabled = enabled.filterNot { it.uniqueName == Rime }
         val expandedEnabled = buildList {
             addAll(nonRimeEnabled)
-            if (rimeEnabled) add(rime)
+            if (rimeEnabled) add(displayRime)
             if (t9Enabled) add(t9Entry)
         }
         return SettingsEntries(expandedAvailable, expandedEnabled)
@@ -87,17 +93,24 @@ object RimeInputMethodEntries {
         rimeEnabled: Boolean,
         t9Enabled: Boolean,
         t9Available: Boolean,
-        t9DisplayName: String = "Rime T9"
+        t9DisplayName: String = T9DisplayName
     ): SwitcherEntries {
         val rime = enabled.firstOrNull { it.uniqueName == Rime }
             ?: return SwitcherEntries(enabled = enabled, currentUniqueName = current.uniqueName)
+        val displayRime = displayRimeEntry(rime)
+        val displayT9Name = T9DisplayName
         if (!t9Available) {
-            return SwitcherEntries(enabled = enabled.filterNot { it.uniqueName == RimeT9 }, current.uniqueName)
+            return SwitcherEntries(
+                enabled = enabled.filterNot { it.uniqueName == RimeT9 }.map {
+                    if (it.uniqueName == Rime) displayRime else it
+                },
+                current.uniqueName
+            )
         }
-        val t9Entry = syntheticT9Entry(rime, t9DisplayName)
+        val t9Entry = syntheticT9Entry(rime, displayT9Name)
         val expandedEnabled = buildList {
             addAll(enabled.filterNot { it.uniqueName == Rime })
-            if (rimeEnabled) add(rime)
+            if (rimeEnabled) add(displayRime)
             if (t9Enabled) add(t9Entry)
         }
         val currentUniqueName = when {
@@ -156,13 +169,16 @@ object RimeInputMethodEntries {
     }
 
     fun defaultT9DisplayName(baseDisplayName: String): String {
-        val stem = baseDisplayName.removeSuffix("输入法").trim()
-        return if (stem.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }) {
-            "${stem}九宫格"
-        } else {
-            "$stem T9"
-        }
+        return T9DisplayName
     }
+
+    fun defaultRimeDisplayName(baseDisplayName: String): String = RimeDisplayName
+
+    private fun displayRimeEntry(base: InputMethodEntry) =
+        base.copy(
+            name = RimeDisplayName,
+            nativeName = RimeDisplayName
+        )
 
     private fun syntheticT9Entry(base: InputMethodEntry, displayName: String) =
         base.copy(

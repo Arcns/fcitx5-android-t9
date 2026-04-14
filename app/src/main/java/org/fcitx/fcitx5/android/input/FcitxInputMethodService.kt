@@ -399,14 +399,15 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
         val rawInput = readInput()
         val caret = readCaret()
-        val preedit = inputPanel.preedit.toString()
+        val sanitizedInputPanel = sanitizeT9InputPanel(rawInput, inputPanel)
+        val preedit = sanitizedInputPanel.preedit.toString()
         val state = t9Coordinator.sync(
             rawInput = rawInput,
             caret = caret,
             preedit = preedit
         )
         _t9UiState.value = state
-        _t9PreeditState.value = buildT9PreeditState(inputPanel, state)
+        _t9PreeditState.value = buildT9PreeditState(sanitizedInputPanel, state)
     }
 
     private fun buildT9PreeditState(
@@ -414,17 +415,13 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         state: T9UiState
     ): FcitxEvent.InputPanelEvent.Data {
         val livePreedit = inputPanel.preedit
-        val synthesizedPreview = T9ReadablePreview.render(
+        val synthesizedPreview = T9ReadablePreview.renderFormatted(
             state = state,
             livePreedit = livePreedit.toString(),
             highlightedComment = highlightedCandidateComment()
         )
         val preview = when {
-            synthesizedPreview.isNotBlank() -> FormattedText(
-                strings = arrayOf(synthesizedPreview),
-                flags = intArrayOf(TextFormatFlag.NoFlag.flag),
-                cursor = synthesizedPreview.length
-            )
+            synthesizedPreview.isNotEmpty() -> synthesizedPreview
             livePreedit.isNotEmpty() -> livePreedit
             state.preedit.isBlank() -> FormattedText.Empty
             else -> FormattedText(
@@ -484,8 +481,12 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     fun onT9RetypeRequested() {
         postFcitxJob {
-            t9Coordinator.onRetype()?.let { executeT9Command(it) }
-            refreshT9State(inputPanelCached)
+            t9Coordinator.onRetype()?.let {
+                _t9UiState.value = t9Coordinator.state
+                _t9PreeditState.value = null
+                executeT9Command(it)
+            }
+            refreshT9State(FcitxEvent.InputPanelEvent.Data())
         }
     }
 

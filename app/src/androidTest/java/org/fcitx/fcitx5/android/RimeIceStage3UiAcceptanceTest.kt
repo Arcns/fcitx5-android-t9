@@ -8,6 +8,8 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Rect
 import android.os.SystemClock
+import android.text.Spanned
+import android.text.style.UnderlineSpan
 import android.util.Log
 import android.view.MotionEvent
 import android.view.View
@@ -135,6 +137,86 @@ class RimeIceStage3UiAcceptanceTest {
     }
 
     @Test
+    fun repeatedBaRailSelectionsUnderlineEntireTopPreedit() = runBlocking {
+        val activity = prepareVisibleT9Ime()
+        try {
+            repeat(10) {
+                tapVisibleT9Digit("2")
+            }
+
+            repeat(5) {
+                tapVisibleSideRailItem("ba")
+            }
+
+            val snapshot = waitForTopPreeditSnapshot {
+                normalizeVisibleT9Preedit(it.topText) == "bababababa" &&
+                    it.underlineCoverageLength >= it.topText.length
+            }
+
+            assertEquals("bababababa", normalizeVisibleT9Preedit(snapshot.topText))
+            assertTrue(
+                "Expected full top preedit underline coverage after repeatedly fixing every syllable to ba; snapshot=$snapshot",
+                snapshot.underlineCoverageLength >= snapshot.topText.length
+            )
+        } finally {
+            finishActivity(activity)
+        }
+    }
+
+    @Test
+    fun reopeningLastBaTailKeepsVisibleTextButDropsTailOutOfAccent() = runBlocking {
+        val activity = prepareVisibleT9Ime()
+        try {
+            repeat(10) {
+                tapVisibleT9Digit("2")
+            }
+            repeat(5) {
+                tapVisibleSideRailItem("ba")
+            }
+            tapVisibleSideRailItem("b")
+
+            val snapshot = waitForTopPreeditSnapshot {
+                normalizeVisibleT9Preedit(it.topText) == "bababababa" &&
+                    it.topText.endsWith("ba") &&
+                    it.underlineCoverageLength == it.topText.length - 1
+            }
+
+            assertEquals("bababababa", normalizeVisibleT9Preedit(snapshot.topText))
+            assertTrue(snapshot.topText.endsWith("ba"))
+            assertEquals(snapshot.topText.length - 1, snapshot.underlineCoverageLength)
+        } finally {
+            finishActivity(activity)
+        }
+    }
+
+    @Test
+    fun selectingBForTheReopenedTailMaterializesVisibleBBAtTheEnd() = runBlocking {
+        val activity = prepareVisibleT9Ime()
+        try {
+            repeat(10) {
+                tapVisibleT9Digit("2")
+            }
+            repeat(5) {
+                tapVisibleSideRailItem("ba")
+            }
+            tapVisibleSideRailItem("b")
+            tapVisibleSideRailItem("b")
+
+            val snapshot = waitForTopPreeditSnapshot {
+                normalizeVisibleT9Preedit(it.topText) == "bababababb" &&
+                    it.topText.endsWith("b'b") &&
+                    it.underlineCoverageLength >= it.topText.length
+            }
+
+            assertEquals("bababababb", normalizeVisibleT9Preedit(snapshot.topText))
+            assertTrue(snapshot.topText.endsWith("b'b"))
+            assertTrue(snapshot.underlineCoverageLength >= snapshot.topText.length)
+        } finally {
+            finishActivity(activity)
+        }
+    }
+
+    @Test
     fun clickingVisibleSingleDigitRailOptionCommitsDigitAndClearsComposition() = runBlocking {
         val activity = prepareVisibleT9Ime()
         try {
@@ -181,6 +263,37 @@ class RimeIceStage3UiAcceptanceTest {
 
             waitForHostText(editText, "2")
             waitForClearedT9Composition(service)
+        } finally {
+            finishActivity(activity)
+        }
+    }
+
+    @Test
+    fun tappingRetypeClearsTopPreeditAndResetsSideRailToPunctuation() = runBlocking {
+        val activity = prepareVisibleT9Ime()
+        try {
+            val service = waitForRunningFcitxService()
+
+            tapVisibleT9Digit("2")
+            tapVisibleT9Digit("3")
+
+            waitForTopPreeditSnapshot {
+                normalizeVisibleT9Preedit(it.topText).isNotBlank()
+            }
+            waitForVisibleSideRailItems { items ->
+                items.any { item -> item.text == "a" || item.text == "ce" }
+            }
+
+            tapVisibleT9Retype()
+
+            waitForClearedT9Composition(service)
+            val visibleRail = waitForVisibleSideRailItems { items ->
+                items.isNotEmpty() && items.none { it.text == "a" || it.text == "ce" }
+            }
+            assertTrue(
+                "Expected retype to clear candidate rail and fall back to non-candidate items; rail=$visibleRail",
+                visibleRail.none { it.text == "a" || it.text == "ce" }
+            )
         } finally {
             finishActivity(activity)
         }
@@ -689,7 +802,7 @@ class RimeIceStage3UiAcceptanceTest {
     }
 
     @Test
-    fun sideRailUiRefreshKeepsViewportNearLastGroup() = runBlocking {
+    fun sideRailUiRefreshReturnsViewportToTop() = runBlocking {
         val activity = launchClipboardEditActivity()
         try {
             val railUi = readOnMain {
@@ -739,9 +852,14 @@ class RimeIceStage3UiAcceptanceTest {
                 "Expected the pre-refresh viewport to already sit near the last group; before=$beforeViewport",
                 beforeViewport.firstVisiblePosition > 0
             )
+            assertEquals(
+                "Expected side rail refresh to jump back to the top instead of staying near the bottom; before=$beforeViewport after=$afterViewport",
+                0,
+                afterViewport.firstVisiblePosition
+            )
             assertTrue(
-                "Expected side rail refresh to keep the last group in view instead of jumping back to top; before=$beforeViewport after=$afterViewport",
-                afterViewport.firstVisiblePosition > 0 && afterViewport.visibleTexts.contains("v")
+                "Expected refreshed side rail viewport to show the top group again; after=$afterViewport",
+                afterViewport.visibleTexts.firstOrNull() == "tian"
             )
         } finally {
             finishActivity(activity)
@@ -1585,12 +1703,22 @@ class RimeIceStage3UiAcceptanceTest {
         delay(150)
     }
 
+    private suspend fun tapVisibleT9Retype() {
+        val view = waitForVisibleT9TextKey("重输")
+        tapView(view)
+        delay(150)
+    }
+
     private suspend fun tapVisibleBackspaceButton() {
         tapViewOnScreen(waitForVisibleBackspaceButton())
         delay(150)
     }
 
     private suspend fun waitForVisibleT9Digit(label: String): View {
+        return waitForVisibleT9TextKey(label)
+    }
+
+    private suspend fun waitForVisibleT9TextKey(label: String): View {
         var lastDebug = ""
         repeat(50) {
             findRunningFcitxService()?.let { service ->
@@ -1627,10 +1755,19 @@ class RimeIceStage3UiAcceptanceTest {
             val inputView = extractInputView(service) ?: return@readOnMain PreeditUiSnapshot("", "", false)
             val top = inputView.findViewWithTag<View>(TOP_PREEDIT_TAG) as? TextView
             val bottom = inputView.findViewWithTag<View>("fcitx-preedit-bottom") as? TextView
+            val topSpanned = top?.text as? Spanned
+            val underlineCoverageLength = topSpanned
+                ?.getSpans(0, topSpanned.length, UnderlineSpan::class.java)
+                ?.map { span ->
+                    topSpanned.getSpanEnd(span) - topSpanned.getSpanStart(span)
+                }
+                ?.maxOrNull()
+                ?: 0
             PreeditUiSnapshot(
                 topText = top?.text?.toString().orEmpty(),
                 bottomText = bottom?.text?.toString().orEmpty(),
-                visible = top?.isShown == true || bottom?.isShown == true
+                visible = top?.isShown == true || bottom?.isShown == true,
+                underlineCoverageLength = underlineCoverageLength
             )
         }
     }
@@ -1655,6 +1792,10 @@ class RimeIceStage3UiAcceptanceTest {
                 }
             }
         }
+    }
+
+    private fun normalizeVisibleT9Preedit(text: String): String {
+        return text.filterNot { it == ' ' || it == '\'' }
     }
 
     private fun readVisibleHorizontalCandidates(service: FcitxInputMethodService): List<HorizontalCandidateSnapshot> {
@@ -2113,7 +2254,8 @@ class RimeIceStage3UiAcceptanceTest {
     data class PreeditUiSnapshot(
         val topText: String,
         val bottomText: String,
-        val visible: Boolean
+        val visible: Boolean,
+        val underlineCoverageLength: Int = 0
     )
 
     data class ExpandedCandidateRowSnapshot(

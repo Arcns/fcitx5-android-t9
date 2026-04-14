@@ -125,6 +125,16 @@ class LayoutSwitchKey(
     )
 )
 
+fun ReturnToInputMethodKeyboardKey(
+    percentWidth: Float = 0.15f,
+    variant: Variant = Variant.Alternative
+): KeyDef = LayoutSwitchKey(
+    displayText = "返回",
+    to = KeyboardWindow.ReturnToCurrentInputMethodKeyboardAction,
+    percentWidth = percentWidth,
+    variant = variant
+)
+
 class BackspaceKey(
     percentWidth: Float = 0.15f,
     variant: Variant = Variant.Alternative

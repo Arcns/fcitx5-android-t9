@@ -271,6 +271,117 @@ class T9SessionReducerTest {
     }
 
     @Test
+    fun syncFromEngineKeepsWholeFixedPrefixAfterRepeatedBaSelections() {
+        val coordinator = T9Coordinator(resolver)
+        var state = coordinator.sync(
+            rawInput = "2222222222",
+            caret = 10,
+            preedit = "2222222222"
+        )
+
+        repeat(5) {
+            val entry = state.sideRailEntries.first { it.text == "ba" }
+            coordinator.selectSideRail(entry)
+            state = coordinator.sync(
+                rawInput = coordinator.state.rawInput,
+                caret = coordinator.state.caret,
+                preedit = coordinator.state.preedit
+            )
+        }
+
+        assertEquals("bababababa", state.rawInput)
+        assertEquals(
+            "Expected the whole resolved chain to remain fixed after the service-style resync",
+            state.rawInput.length,
+            state.fixedPrefixLength
+        )
+    }
+
+    @Test
+    fun selectingBFromFullyResolvedBaChainReopensOnlyTheLastTail() {
+        val coordinator = T9Coordinator(resolver)
+        var state = coordinator.sync(
+            rawInput = "2222222222",
+            caret = 10,
+            preedit = "2222222222"
+        )
+
+        repeat(5) {
+            coordinator.selectSideRail(state.sideRailEntries.first { entry -> entry.text == "ba" })
+            state = coordinator.sync(
+                rawInput = coordinator.state.rawInput,
+                caret = coordinator.state.caret,
+                preedit = coordinator.state.preedit
+            )
+        }
+
+        val command = coordinator.selectSideRail(
+            coordinator.state.sideRailEntries.first { entry -> entry.text == "b" }
+        )
+        state = coordinator.sync(
+            rawInput = coordinator.state.rawInput,
+            caret = coordinator.state.caret,
+            preedit = coordinator.state.preedit
+        )
+
+        assertNull(command)
+        assertEquals("bababababa", state.rawInput)
+        assertEquals(9, state.fixedPrefixLength)
+        assertEquals(T9ReplacementWindow(start = 9, end = 10), state.replacementWindow)
+        assertEquals(T9ReplacementWindow(start = 9, end = 10), state.manualActiveWindow)
+        assertEquals(listOf("a", "b", "c", "2"), state.sideRailEntries.take(4).map { it.text })
+    }
+
+    @Test
+    fun selectingBAgainAfterReopeningResolvedBaTailChangesOnlyTheLastCharacter() {
+        val coordinator = T9Coordinator(resolver)
+        var state = coordinator.sync(
+            rawInput = "2222222222",
+            caret = 10,
+            preedit = "2222222222"
+        )
+
+        repeat(5) {
+            coordinator.selectSideRail(state.sideRailEntries.first { entry -> entry.text == "ba" })
+            state = coordinator.sync(
+                rawInput = coordinator.state.rawInput,
+                caret = coordinator.state.caret,
+                preedit = coordinator.state.preedit
+            )
+        }
+
+        coordinator.selectSideRail(coordinator.state.sideRailEntries.first { entry -> entry.text == "b" })
+        state = coordinator.sync(
+            rawInput = coordinator.state.rawInput,
+            caret = coordinator.state.caret,
+            preedit = coordinator.state.preedit
+        )
+
+        val command = coordinator.selectSideRail(
+            coordinator.state.sideRailEntries.first { entry -> entry.text == "b" }
+        )
+        state = coordinator.sync(
+            rawInput = coordinator.state.rawInput,
+            caret = coordinator.state.caret,
+            preedit = coordinator.state.preedit
+        )
+
+        assertEquals(
+            T9SessionCommand.ReplaceInputRange(
+                replacementWindow = T9ReplacementWindow(start = 9, end = 10),
+                replacement = "b",
+                caret = 10
+            ),
+            command
+        )
+        assertEquals("bababababb", state.rawInput)
+        assertEquals(10, state.fixedPrefixLength)
+        assertEquals(T9ReplacementWindow(start = 9, end = 10), state.replacementWindow)
+        assertEquals(T9ReplacementWindow(start = 9, end = 10), state.manualActiveWindow)
+        assertEquals(listOf("a", "b", "c", "2"), state.sideRailEntries.take(4).map { it.text })
+    }
+
+    @Test
     fun syncFromEngineDerivesTailOnlyWritableInputFromConfirmedPrefixPreedit() {
         val synced = T9SessionReducer.syncFromEngine(
             state = T9UiState.Empty,
@@ -536,6 +647,90 @@ class T9SessionReducerTest {
         assertEquals("a3", reverted.state.rawInput)
         assertEquals(T9ReplacementWindow(start = 1, end = 2), reverted.state.replacementWindow)
         assertEquals(listOf("d", "e", "f"), reverted.state.sideRailEntries.take(3).map { it.text })
+    }
+
+    @Test
+    fun reselectingWholeResolvedSyllableCollapsesEarlierBucketHistoryLikeHamster() {
+        val initial = T9SessionReducer.syncFromEngine(
+            state = T9UiState.Empty,
+            rawInput = "32",
+            caret = 2,
+            preedit = "32",
+            resolver = resolver
+        )
+        val pickD = T9SessionReducer.applySideRailEntry(
+            state = initial,
+            entry = initial.sideRailEntries.first { it.text == "d" },
+            resolver = resolver
+        ).state
+        val pickA = T9SessionReducer.applySideRailEntry(
+            state = pickD,
+            entry = pickD.sideRailEntries.first { it.text == "a" },
+            resolver = resolver
+        ).state
+
+        assertEquals("da", pickA.rawInput)
+        assertEquals(2, pickA.undoStack.size)
+
+        val pickDa = T9SessionReducer.applySideRailEntry(
+            state = pickA,
+            entry = pickA.sideRailEntries.first { it.text == "da" },
+            resolver = resolver
+        ).state
+        val pickFa = T9SessionReducer.applySideRailEntry(
+            state = pickDa,
+            entry = pickDa.sideRailEntries.first { it.text == "fa" },
+            resolver = resolver
+        ).state
+
+        assertEquals("fa", pickFa.rawInput)
+        assertEquals(1, pickFa.undoStack.size)
+        assertEquals("32", pickFa.interventionCheckpoint?.rawInput)
+        assertEquals("32", pickFa.interventionCheckpoint?.replacedText)
+        assertEquals("fa", pickFa.interventionCheckpoint?.replacementText)
+    }
+
+    @Test
+    fun backspaceAfterReselectingWholeResolvedSyllableRestoresOriginalDigits() {
+        val initial = T9SessionReducer.syncFromEngine(
+            state = T9UiState.Empty,
+            rawInput = "32",
+            caret = 2,
+            preedit = "32",
+            resolver = resolver
+        )
+        val pickD = T9SessionReducer.applySideRailEntry(
+            state = initial,
+            entry = initial.sideRailEntries.first { it.text == "d" },
+            resolver = resolver
+        ).state
+        val pickA = T9SessionReducer.applySideRailEntry(
+            state = pickD,
+            entry = pickD.sideRailEntries.first { it.text == "a" },
+            resolver = resolver
+        ).state
+        val pickDa = T9SessionReducer.applySideRailEntry(
+            state = pickA,
+            entry = pickA.sideRailEntries.first { it.text == "da" },
+            resolver = resolver
+        ).state
+        val pickFa = T9SessionReducer.applySideRailEntry(
+            state = pickDa,
+            entry = pickDa.sideRailEntries.first { it.text == "fa" },
+            resolver = resolver
+        ).state
+
+        val reverted = T9SessionReducer.onBackspace(
+            state = pickFa,
+            resolver = resolver
+        )
+
+        assertEquals(
+            T9SessionCommand.RestoreSnapshot(rawInput = "32", caret = 2),
+            reverted.command
+        )
+        assertEquals("32", reverted.state.rawInput)
+        assertTrue(reverted.state.undoStack.isEmpty())
     }
 
     @Test

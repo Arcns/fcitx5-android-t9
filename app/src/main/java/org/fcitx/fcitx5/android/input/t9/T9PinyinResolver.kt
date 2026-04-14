@@ -46,6 +46,44 @@ class T9PinyinResolver {
         )
     }
 
+    fun resolveForWindow(
+        rawInput: String,
+        preedit: String,
+        window: T9ReplacementWindow
+    ): Resolution {
+        if (rawInput.isEmpty() || window.end > rawInput.length) {
+            return Resolution(
+                replacementWindow = null,
+                sideRailEntries = emptyList()
+            )
+        }
+        val rawToken = window.substringOf(rawInput)
+        if (rawToken.isBlank()) {
+            return Resolution(
+                replacementWindow = null,
+                sideRailEntries = emptyList()
+            )
+        }
+        val rankedCandidates = rankedCandidates(
+            rawToken = rawToken,
+            preeditToken = rawToken
+        )
+        return Resolution(
+            replacementWindow = window,
+            sideRailEntries = rankedCandidates.map { candidate ->
+                T9SideRailEntry(
+                    text = candidate,
+                    replacementWindow = candidateReplacementWindow(
+                        activeWindow = window,
+                        rawToken = rawToken,
+                        candidate = candidate
+                    ),
+                    selected = false
+                )
+            }
+        )
+    }
+
     private fun rankedCandidates(
         rawToken: String,
         preeditToken: String

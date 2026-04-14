@@ -456,6 +456,72 @@ class RimeIceStage3Test {
     }
 
     @Test
+    fun digit32ResolvedSyllableReselectionOverwritesHistoryLikeHamster() = runBlocking {
+        FcitxTestEnvironment.restart(resetData = true)
+        FcitxTestEnvironment.waitForEnabledIme("rime")
+        FcitxTestEnvironment.useIme("rime")
+        FcitxTestEnvironment.setRimeSchema("t9")
+        FcitxTestEnvironment.fcitx.setCandidatePagingMode(1)
+
+        FcitxTestEnvironment.sendString("32", intervalMs = 100)
+
+        val coordinator = T9Coordinator()
+        val initialRail = waitForRailState(coordinator) { entries ->
+            entries.map { it.text }.containsAll(listOf("da", "fa", "d", "e", "f"))
+        }
+        executeCoordinatorCommand(
+            coordinator,
+            coordinator.selectSideRail(initialRail.state.sideRailEntries.first { it.text == "d" }) as
+                T9SessionCommand.ReplaceInputRange
+        )
+        val afterDInput = FcitxTestEnvironment.waitForDaemonRawInput { it == "d2" }
+
+        val afterDRail = waitForRailState(coordinator) { entries ->
+            entries.map { it.text }.contains("a")
+        }
+        executeCoordinatorCommand(
+            coordinator,
+            coordinator.selectSideRail(afterDRail.state.sideRailEntries.first { it.text == "a" }) as
+                T9SessionCommand.ReplaceInputRange
+        )
+        val afterAInput = FcitxTestEnvironment.waitForDaemonRawInput { it == "da" }
+
+        val afterARail = waitForRailState(coordinator) { entries ->
+            entries.map { it.text }.containsAll(listOf("da", "fa"))
+        }
+        executeCoordinatorCommand(
+            coordinator,
+            coordinator.selectSideRail(afterARail.state.sideRailEntries.first { it.text == "da" }) as
+                T9SessionCommand.ReplaceInputRange
+        )
+        val afterDaInput = FcitxTestEnvironment.waitForDaemonRawInput { it == "da" }
+
+        val afterDaRail = waitForRailState(coordinator) { entries ->
+            entries.map { it.text }.containsAll(listOf("da", "fa"))
+        }
+        executeCoordinatorCommand(
+            coordinator,
+            coordinator.selectSideRail(afterDaRail.state.sideRailEntries.first { it.text == "fa" }) as
+                T9SessionCommand.ReplaceInputRange
+        )
+        val afterFaInput = FcitxTestEnvironment.waitForDaemonRawInput { it == "fa" }
+
+        val backspace = coordinator.onBackspace()
+        assertEquals(
+            T9SessionCommand.RestoreSnapshot(rawInput = "32", caret = 2),
+            backspace
+        )
+        executeCoordinatorCommand(coordinator, backspace)
+        val restoredInput = FcitxTestEnvironment.waitForDaemonRawInput { it == "32" }
+
+        assertEquals("d2", afterDInput)
+        assertEquals("da", afterAInput)
+        assertEquals("da", afterDaInput)
+        assertEquals("fa", afterFaInput)
+        assertEquals("32", restoredInput)
+    }
+
+    @Test
     fun continuingDigitsAfterFullyFixedLastBucketStartsANewHamsterStyleTail() = runBlocking {
         FcitxTestEnvironment.restart(resetData = true)
         FcitxTestEnvironment.waitForEnabledIme("rime")

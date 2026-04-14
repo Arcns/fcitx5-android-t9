@@ -10,7 +10,9 @@ plugins {
 }
 
 tasks.named<DataDescriptorPlugin.DataDescriptorTask>("generateDataDescriptor") {
-    extraInputDirs.from(project(":plugin:rime").file("src/main/assets"))
+    val embeddedRime = project(":plugin:rime")
+    dependsOn(":plugin:rime:installFcitxComponent")
+    extraInputDirs.from(embeddedRime.file("src/main/assets"))
 }
 
 tasks.withType<Test>().configureEach {

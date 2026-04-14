@@ -29,7 +29,10 @@ object T9SessionReducer {
         if (inputs.displayInput.isBlank() && preedit.isBlank()) {
             return T9UiState.Empty
         }
-        val resolution = resolver.resolve(
+        val manualResolution = state.manualActiveWindow
+            ?.takeIf { shouldPreserveManualActiveWindow(it, inputs.displayInput) }
+            ?.let { resolver.resolveForWindow(inputs.displayInput, preedit, it) }
+        val resolution = manualResolution ?: resolver.resolve(
             rawInput = inputs.displayInput,
             caret = inputs.displayCaret,
             preedit = preedit
@@ -41,7 +44,15 @@ object T9SessionReducer {
             engineInput = inputs.engineInput,
             engineCaret = inputs.engineCaret,
             engineInputOffset = inputs.engineInputOffset,
+            fixedPrefixLength = syncedFixedPrefixLength(
+                previous = state.fixedPrefixLength,
+                rawInput = inputs.displayInput,
+                replacementWindow = resolution.replacementWindow,
+                manualActiveWindow = manualResolution?.replacementWindow
+            ),
             replacementWindow = resolution.replacementWindow,
+            manualActiveWindow = resolution.replacementWindow
+                ?.takeIf { manualResolution != null },
             sideRailEntries = resolution.sideRailEntries,
             undoStack = state.undoStack
         )
@@ -61,31 +72,30 @@ object T9SessionReducer {
         entry: T9SideRailEntry,
         resolver: T9PinyinResolver
     ): T9SessionMutation {
-        val latestCheckpoint = state.undoStack.lastOrNull()
-        val shouldOverwriteLatestCheckpoint = latestCheckpoint != null &&
-            latestCheckpoint.replacementWindow == entry.replacementWindow &&
-            latestCheckpoint.engineInputOffset == state.engineInputOffset &&
-            latestCheckpoint.replacedText != latestCheckpoint.replacementText
-        val checkpoint = if (shouldOverwriteLatestCheckpoint) {
-            latestCheckpoint!!.copy(
-                replacementText = entry.text
-            )
-        } else {
-            T9InterventionCheckpoint(
+        reopenedTailMutation(state, entry, resolver)?.let { return it }
+        val collapseIndex = collapseCheckpointIndex(state, entry)
+        val checkpointSource = collapseIndex
+            ?.let { state.undoStack[it] }
+            ?: T9InterventionCheckpoint(
                 rawInput = state.rawInput,
                 caret = state.caret,
                 preedit = state.preedit,
                 engineInput = state.engineInput,
                 engineCaret = state.engineCaret,
                 engineInputOffset = state.engineInputOffset,
+                fixedPrefixLength = state.fixedPrefixLength,
                 replacementWindow = entry.replacementWindow,
                 replacedText = entry.replacementWindow.substringOf(state.rawInput),
                 replacementText = entry.text
             )
-        }
+        val checkpoint = checkpointSource.copy(
+            replacementWindow = entry.replacementWindow,
+            replacedText = replacedTextFor(entry.replacementWindow, checkpointSource.rawInput),
+            replacementText = entry.text
+        )
         val checkpointedState = state.copy(
-            undoStack = if (shouldOverwriteLatestCheckpoint) {
-                state.undoStack.dropLast(1) + checkpoint
+            undoStack = if (collapseIndex != null) {
+                state.undoStack.take(collapseIndex) + checkpoint
             } else {
                 state.undoStack + checkpoint
             }
@@ -112,14 +122,27 @@ object T9SessionReducer {
             caret = nextDisplayCaret,
             preedit = nextPreedit
         )
+        val preservedManualWindow = state.manualActiveWindow
+            ?.takeIf { it == entry.replacementWindow && nextDisplayInput.none(Char::isDigit) }
+        val nextResolution = preservedManualWindow
+            ?.let { resolver.resolveForWindow(nextDisplayInput, nextPreedit, it) }
+            ?: resolution
         val nextState = checkpointedState.copy(
             rawInput = nextDisplayInput,
             caret = nextDisplayCaret,
             preedit = nextPreedit,
             engineInput = nextEngineInput,
             engineCaret = nextEngineCaret,
-            replacementWindow = resolution.replacementWindow,
-            sideRailEntries = resolution.sideRailEntries
+            fixedPrefixLength = nextFixedPrefixLength(
+                state = checkpointedState,
+                entry = entry,
+                nextDisplayInput = nextDisplayInput,
+                nextReplacementWindow = nextResolution.replacementWindow,
+                preservedManualWindow = preservedManualWindow
+            ),
+            replacementWindow = nextResolution.replacementWindow,
+            manualActiveWindow = preservedManualWindow,
+            sideRailEntries = nextResolution.sideRailEntries
         )
         return T9SessionMutation(
             state = nextState,
@@ -129,6 +152,33 @@ object T9SessionReducer {
                 caret = nextDisplayCaret
             )
         )
+    }
+
+    private fun collapseCheckpointIndex(
+        state: T9UiState,
+        entry: T9SideRailEntry
+    ): Int? {
+        if (state.undoStack.isEmpty()) return null
+        var collapseIndex: Int? = null
+        for (index in state.undoStack.indices.reversed()) {
+            val checkpoint = state.undoStack[index]
+            if (checkpoint.engineInputOffset != state.engineInputOffset) {
+                break
+            }
+            if (!entry.replacementWindow.contains(checkpoint.replacementWindow)) {
+                break
+            }
+            collapseIndex = index
+        }
+        return collapseIndex
+    }
+
+    private fun replacedTextFor(window: T9ReplacementWindow, rawInput: String): String {
+        return if (window.end <= rawInput.length) {
+            window.substringOf(rawInput)
+        } else {
+            rawInput
+        }
     }
 
     fun onBackspace(
@@ -204,6 +254,8 @@ object T9SessionReducer {
                 engineInput = checkpoint.engineInput,
                 engineCaret = checkpoint.engineCaret,
                 engineInputOffset = checkpoint.engineInputOffset,
+                fixedPrefixLength = checkpoint.fixedPrefixLength,
+                manualActiveWindow = null,
                 undoStack = state.undoStack.dropLast(1)
             ),
             rawInput = checkpoint.rawInput,
@@ -249,10 +301,106 @@ object T9SessionReducer {
             engineInput = state.engineInput,
             engineCaret = state.engineCaret,
             engineInputOffset = state.engineInputOffset,
+            fixedPrefixLength = state.fixedPrefixLength,
             replacementWindow = replacementWindow,
             replacedText = replacedText,
             replacementText = replacedText
         )
+    }
+
+    private fun T9ReplacementWindow.contains(other: T9ReplacementWindow): Boolean =
+        start <= other.start && end >= other.end
+
+    private fun syncedFixedPrefixLength(
+        previous: Int,
+        rawInput: String,
+        replacementWindow: T9ReplacementWindow?,
+        manualActiveWindow: T9ReplacementWindow?
+    ): Int {
+        val clamped = previous.coerceIn(0, rawInput.length)
+        if (manualActiveWindow != null) {
+            return if (clamped >= rawInput.length && rawInput.none(Char::isDigit)) {
+                rawInput.length
+            } else {
+                manualActiveWindow.start.coerceIn(0, rawInput.length)
+            }
+        }
+        if (rawInput.isNotBlank() && rawInput.none(Char::isDigit)) {
+            return clamped
+        }
+        val activeStart = replacementWindow?.start ?: rawInput.length
+        return if (activeStart < clamped) activeStart else clamped
+    }
+
+    private fun nextFixedPrefixLength(
+        state: T9UiState,
+        entry: T9SideRailEntry,
+        nextDisplayInput: String,
+        nextReplacementWindow: T9ReplacementWindow?,
+        preservedManualWindow: T9ReplacementWindow?
+    ): Int {
+        if (preservedManualWindow != null) {
+            return nextDisplayInput.length
+        }
+        var fixedPrefixLength = state.fixedPrefixLength.coerceIn(0, nextDisplayInput.length)
+        val replacementStart = entry.replacementWindow.start.coerceIn(0, nextDisplayInput.length)
+        val replacementEnd = (entry.replacementWindow.start + entry.text.length)
+            .coerceIn(0, nextDisplayInput.length)
+        if (replacementStart == fixedPrefixLength) {
+            fixedPrefixLength = replacementEnd
+            if (replacementEnd >= nextDisplayInput.length && nextDisplayInput.none(Char::isDigit)) {
+                return nextDisplayInput.length
+            }
+        }
+        val activeStart = nextReplacementWindow?.start ?: nextDisplayInput.length
+        if (activeStart < fixedPrefixLength) {
+            fixedPrefixLength = activeStart
+        }
+        return fixedPrefixLength
+    }
+
+    private fun reopenedTailMutation(
+        state: T9UiState,
+        entry: T9SideRailEntry,
+        resolver: T9PinyinResolver
+    ): T9SessionMutation? {
+        val activeWindow = state.replacementWindow ?: return null
+        if (state.manualActiveWindow != null) return null
+        if (activeWindow.end > state.rawInput.length) return null
+        val activeToken = activeWindow.substringOf(state.rawInput)
+        if (activeToken.isBlank() || activeToken.any(Char::isDigit)) return null
+        val candidate = entry.text
+        if (candidate.isBlank() || candidate.any(Char::isDigit)) return null
+        if (!activeToken.startsWith(candidate) || candidate.length >= activeToken.length) return null
+
+        val reopenedWindow = T9ReplacementWindow(
+            start = activeWindow.start + candidate.length,
+            end = activeWindow.end
+        )
+        val reopenedResolution = resolver.resolveForWindow(
+            rawInput = state.rawInput,
+            preedit = state.preedit,
+            window = reopenedWindow
+        )
+        val checkpointedState = state.copy(
+            undoStack = state.undoStack + snapshotCheckpoint(state)
+        )
+        return T9SessionMutation(
+            state = checkpointedState.copy(
+                fixedPrefixLength = reopenedWindow.start.coerceIn(0, state.rawInput.length),
+                replacementWindow = reopenedResolution.replacementWindow,
+                manualActiveWindow = reopenedResolution.replacementWindow,
+                sideRailEntries = reopenedResolution.sideRailEntries
+            ),
+            command = null
+        )
+    }
+
+    private fun shouldPreserveManualActiveWindow(
+        window: T9ReplacementWindow,
+        rawInput: String
+    ): Boolean {
+        return rawInput.none(Char::isDigit) && window.end <= rawInput.length
     }
 
     private fun resolveInputs(

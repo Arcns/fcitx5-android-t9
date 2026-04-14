@@ -55,6 +55,8 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
     private val returnKeyDrawable: ReturnKeyDrawableComponent by manager.must()
 
     companion object : EssentialWindow.Key {
+        const val ReturnToCurrentInputMethodKeyboardAction =
+            "__return_to_current_input_method_keyboard__"
         @Volatile
         var debugKeyActionCount: Int = 0
         @Volatile
@@ -287,12 +289,12 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
         return when (editorClass) {
             InputType.TYPE_CLASS_NUMBER,
             InputType.TYPE_CLASS_PHONE -> NumberKeyboard.Name
-            else -> when {
-                schemaId == T9Keyboard.SchemaId && !rimeAsciiMode.enabled -> T9Keyboard.Name
-                else -> TextKeyboard.Name
-            }
+            else -> resolveInputMethodKeyboard(schemaId, rimeAsciiMode.enabled)
         }
     }
+
+    private fun resolveCurrentInputMethodKeyboard(): String =
+        resolveInputMethodKeyboard(currentSchemaId, rimeAsciiMode.enabled)
 
     private fun refreshRimeLanguageKeyLabels() {
         (keyboards[TextKeyboard.Name] as? TextKeyboard)?.updateRimeLanguageKey(rimeAsciiMode.enabled)
@@ -386,6 +388,12 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
     }
 
     fun switchLayout(to: String, remember: Boolean = true) {
+        if (to == ReturnToCurrentInputMethodKeyboardAction) {
+            ContextCompat.getMainExecutor(service).execute {
+                applyLayout(resolveCurrentInputMethodKeyboard(), remember = false)
+            }
+            return
+        }
         val target = to.ifEmpty { lastSymbolType }
         ContextCompat.getMainExecutor(service).execute {
             when (target) {
@@ -522,4 +530,12 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
     private fun notifyBarLayoutChanged() {
         bar.onKeyboardLayoutSwitched(currentKeyboardName == NumberKeyboard.Name)
     }
+}
+
+internal fun resolveInputMethodKeyboard(
+    schemaId: String,
+    rimeAsciiModeEnabled: Boolean
+): String = when {
+    schemaId == T9Keyboard.SchemaId && !rimeAsciiModeEnabled -> T9Keyboard.Name
+    else -> TextKeyboard.Name
 }

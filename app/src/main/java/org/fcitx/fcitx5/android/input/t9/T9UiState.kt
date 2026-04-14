@@ -32,6 +32,7 @@ data class T9InterventionCheckpoint(
     val engineInput: String,
     val engineCaret: Int,
     val engineInputOffset: Int,
+    val fixedPrefixLength: Int,
     val replacementWindow: T9ReplacementWindow,
     val replacedText: String,
     val replacementText: String
@@ -68,7 +69,9 @@ data class T9UiState(
     val engineInput: String = "",
     val engineCaret: Int = 0,
     val engineInputOffset: Int = 0,
+    val fixedPrefixLength: Int = 0,
     val replacementWindow: T9ReplacementWindow? = null,
+    val manualActiveWindow: T9ReplacementWindow? = null,
     val sideRailEntries: List<T9SideRailEntry> = emptyList(),
     val undoStack: List<T9InterventionCheckpoint> = emptyList()
 ) {

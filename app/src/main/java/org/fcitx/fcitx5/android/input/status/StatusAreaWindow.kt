@@ -123,7 +123,7 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
                                     }
                                 }
                             } else {
-                                menu.add(groupId, 0, 0, it.shortText).apply {
+                                menu.add(groupId, 0, 0, StatusAreaLabelFormatter.normalize(it.shortText)).apply {
                                     setOnMenuItemClickListener { _ ->
                                         activateAction(it)
                                         true

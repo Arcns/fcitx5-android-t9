@@ -57,7 +57,7 @@ sealed class StatusAreaEntry(
 
         fun fromAction(it: Action): Fcitx {
             val active = it.icon.endsWith("-active") || it.isChecked
-            return Fcitx(it, it.shortText, drawableFromIconName(it.icon), active)
+            return Fcitx(it, StatusAreaLabelFormatter.normalize(it.shortText), drawableFromIconName(it.icon), active)
         }
     }
 }

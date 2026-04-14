@@ -59,10 +59,14 @@ class FcitxHeadersPlugin : Plugin<Project> {
     private fun registerInstallTask(project: Project, name: String, component: String, dest: File) {
         val abiModel = project.getCxxAbiModelProperty()
         val task = project.tasks.register<CMakeBuildInstallTask>(name) {
+            val configureTasks = project.tasks.withType<ExternalNativeBuildJsonTask>().matching {
+                it.name.startsWith("configureCMakeDebug")
+            }
             cxxAbiModel.set(abiModel)
             installComponent.set(component)
             destDir.set(dest)
-            mustRunAfter(project.tasks.withType<ExternalNativeBuildJsonTask>())
+            dependsOn(configureTasks)
+            mustRunAfter(configureTasks)
         }
         // Make sure headers have been installed before configuring prefab package
         project.tasks.withType<PrefabPackageConfigurationTask>().all {

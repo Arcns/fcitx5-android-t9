@@ -7,6 +7,11 @@ plugins {
 android {
     namespace = "org.fcitx.fcitx5.android.plugin.rime"
 
+    buildFeatures {
+        prefab = true
+        prefabPublishing = false
+    }
+
     defaultConfig {
         @Suppress("UnstableApiUsage")
         externalNativeBuild {

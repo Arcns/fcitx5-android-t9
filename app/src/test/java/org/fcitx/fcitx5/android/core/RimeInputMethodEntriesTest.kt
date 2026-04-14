@@ -38,7 +38,8 @@ class RimeInputMethodEntriesTest {
 
         assertEquals(listOf("pinyin", "rime", "rime-t9"), result.available.map { it.uniqueName })
         assertEquals(listOf("pinyin", "rime", "rime-t9"), result.enabled.map { it.uniqueName })
-        assertEquals("Rime T9", result.available.last().displayName)
+        assertEquals(RimeInputMethodEntries.RimeDisplayName, result.available[1].displayName)
+        assertEquals(RimeInputMethodEntries.T9DisplayName, result.available.last().displayName)
     }
 
     @Test
@@ -70,6 +71,8 @@ class RimeInputMethodEntriesTest {
         )
 
         assertEquals(listOf("pinyin", "rime", "rime-t9"), result.enabled.map { it.uniqueName })
+        assertEquals(RimeInputMethodEntries.RimeDisplayName, result.enabled[1].displayName)
+        assertEquals(RimeInputMethodEntries.T9DisplayName, result.enabled[2].displayName)
         assertEquals("rime-t9", result.currentUniqueName)
     }
 

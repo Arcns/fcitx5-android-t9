@@ -13,6 +13,7 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.InputMethodEntry
 import org.fcitx.fcitx5.android.core.KeyState
 import org.fcitx.fcitx5.android.core.KeyStates
+import org.fcitx.fcitx5.android.core.RimeInputMethodEntries
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.popup.PopupAction
@@ -28,6 +29,14 @@ class TextKeyboard(
 
     companion object {
         const val Name = "Text"
+
+        fun spaceLabelFor(ime: InputMethodEntry): String {
+            if (ime.uniqueName == RimeInputMethodEntries.Rime) return " "
+            return buildString {
+                append(ime.displayName)
+                ime.subMode.run { label.ifEmpty { name.ifEmpty { null } } }?.let { append(" ($it)") }
+            }
+        }
 
         val Layout: List<List<KeyDef>> = listOf(
             listOf(
@@ -152,10 +161,7 @@ class TextKeyboard(
     }
 
     override fun onInputMethodUpdate(ime: InputMethodEntry) {
-        space.mainText.text = buildString {
-            append(ime.displayName)
-            ime.subMode.run { label.ifEmpty { name.ifEmpty { null } } }?.let { append(" ($it)") }
-        }
+        space.mainText.text = spaceLabelFor(ime)
         if (capsState != CapsState.None) {
             switchCapsState()
         }

@@ -8,6 +8,7 @@ import android.graphics.Typeface.BOLD
 import android.graphics.Typeface.ITALIC
 import android.text.Spanned.SPAN_INCLUSIVE_EXCLUSIVE
 import android.text.style.BackgroundColorSpan
+import android.text.style.ForegroundColorSpan
 import android.text.style.StrikethroughSpan
 import android.text.style.StyleSpan
 import android.text.style.UnderlineSpan
@@ -25,7 +26,8 @@ enum class TextFormatFlag(val flag: Int) {
     DontCommit(1 shl 5),
     Bold(1 shl 6),
     Strike(1 shl 7),
-    Italic(1 shl 8)
+    Italic(1 shl 8),
+    ThemeAccentForeground(1 shl 20)
 }
 
 fun Int.hasFlag(flag: TextFormatFlag) = hasFlag(flag.flag)
@@ -84,7 +86,7 @@ data class FormattedText(
 
     fun isNotEmpty() = strings.any { it.isNotEmpty() }
 
-    fun toSpannedString(highlightColor: Int) = buildSpannedString {
+    fun toSpannedString(highlightColor: Int, accentForegroundColor: Int? = null) = buildSpannedString {
         for (i in strings.indices) {
             val str = strings[i]
             val fmt = flags[i]
@@ -97,6 +99,9 @@ data class FormattedText(
             }
             if (fmt.hasFlag(TextFormatFlag.HighLight)) {
                 setSpan(BackgroundColorSpan(highlightColor), start, end, SPAN_INCLUSIVE_EXCLUSIVE)
+            }
+            if (fmt.hasFlag(TextFormatFlag.ThemeAccentForeground) && accentForegroundColor != null) {
+                setSpan(ForegroundColorSpan(accentForegroundColor), start, end, SPAN_INCLUSIVE_EXCLUSIVE)
             }
             if (fmt.hasFlag(TextFormatFlag.Bold)) {
                 setSpan(StyleSpan(BOLD), start, end, SPAN_INCLUSIVE_EXCLUSIVE)

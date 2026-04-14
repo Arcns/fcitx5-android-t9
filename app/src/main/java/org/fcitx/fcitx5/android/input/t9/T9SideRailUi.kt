@@ -42,7 +42,9 @@ class T9SideRailUi(
 
     fun submitState(state: T9SideRailComponent.State) {
         railAdapter.mode = state.mode
-        railAdapter.submitList(state.items)
+        railAdapter.submitList(state.items) {
+            scrollToPosition(0)
+        }
     }
 
     private class RailAdapter(

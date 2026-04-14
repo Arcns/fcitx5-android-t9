@@ -80,6 +80,14 @@ class RimeInputMethodSwitcherTest {
         val resolved = InputMethodData.resolve(FcitxTestEnvironment.fcitx, context)
 
         assertTrue(resolved.entries.any { !it.ime && it.uniqueName == RimeInputMethodEntries.RimeT9 })
+        assertEquals(
+            RimeInputMethodEntries.RimeDisplayName,
+            resolved.entries.first { !it.ime && it.uniqueName == RimeInputMethodEntries.Rime }.name
+        )
+        assertEquals(
+            RimeInputMethodEntries.T9DisplayName,
+            resolved.entries.first { !it.ime && it.uniqueName == RimeInputMethodEntries.RimeT9 }.name
+        )
         assertEquals("rime", resolved.currentUniqueName)
     }
 }

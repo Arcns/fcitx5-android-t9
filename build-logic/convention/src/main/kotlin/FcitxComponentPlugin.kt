@@ -79,11 +79,15 @@ class FcitxComponentPlugin : Plugin<Project> {
         }
         val abiModel = sourceProject.getCxxAbiModelProperty()
         val task = project.tasks.register<CMakeBuildInstallTask>(taskName) {
+            val configureTasks = sourceProject.tasks.withType<ExternalNativeBuildJsonTask>().matching {
+                it.name.startsWith("configureCMakeDebug")
+            }
             cxxAbiModel.set(abiModel)
             buildTarget.set(target)
             installComponent.set(component)
             destDir.set(project.assetsDir)
-            mustRunAfter(sourceProject.tasks.withType<ExternalNativeBuildJsonTask>())
+            dependsOn(configureTasks)
+            mustRunAfter(configureTasks)
             doLast {
                 val ext = project.extensions.getByName<FcitxComponentExtension>(EXTENSION)
                 ext.modifyFiles.forEach { (path, function) ->

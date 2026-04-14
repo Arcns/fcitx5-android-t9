@@ -73,19 +73,35 @@ open class PreeditUi(
         val upString: SpannedString
         val upCursor: Int
         if (inputPanel.auxUp.isEmpty()) {
-            upString = inputPanel.preedit.toSpannedString(activeBkg)
+            upString = inputPanel.preedit.toSpannedString(
+                highlightColor = activeBkg,
+                accentForegroundColor = theme.genericActiveBackgroundColor
+            )
             upCursor = inputPanel.preedit.cursor
         } else {
             upString = buildSpannedString {
-                append(inputPanel.auxUp.toSpannedString(activeBkg))
-                append(inputPanel.preedit.toSpannedString(activeBkg))
+                append(
+                    inputPanel.auxUp.toSpannedString(
+                        highlightColor = activeBkg,
+                        accentForegroundColor = theme.genericActiveBackgroundColor
+                    )
+                )
+                append(
+                    inputPanel.preedit.toSpannedString(
+                        highlightColor = activeBkg,
+                        accentForegroundColor = theme.genericActiveBackgroundColor
+                    )
+                )
             }
             upCursor = inputPanel.preedit.cursor.let {
                 if (it < 0) it
                 else inputPanel.auxUp.length + it
             }
         }
-        val downString = inputPanel.auxDown.toSpannedString(activeBkg)
+        val downString = inputPanel.auxDown.toSpannedString(
+            highlightColor = activeBkg,
+            accentForegroundColor = theme.genericActiveBackgroundColor
+        )
         val hasUp = upString.isNotEmpty()
         val hasDown = downString.isNotEmpty()
         visible = hasUp || hasDown
