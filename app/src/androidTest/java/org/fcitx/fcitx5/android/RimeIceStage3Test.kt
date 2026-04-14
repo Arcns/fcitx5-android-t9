@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.MotionEvent
 import android.view.View
+import android.view.View.MeasureSpec
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -70,12 +71,24 @@ class RimeIceStage3Test {
 
         instrumentation.runOnMainSync {
             keyboard = T9Keyboard(context, ThemeManager.activeTheme)
+            keyboard.measure(
+                MeasureSpec.makeMeasureSpec(1080, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(720, MeasureSpec.EXACTLY)
+            )
+            keyboard.layout(0, 0, 1080, 720)
         }
 
-        assertEquals(2, keyboard.childCount)
-        assertTrue(keyboard.getChildAt(0) is RecyclerView)
+        assertEquals(1, keyboard.childCount)
         assertNotNull(keyboard.findViewById<View>(R.id.button_backspace))
         assertNotNull(keyboard.findViewById<View>(R.id.button_return))
+
+        val rail = findRecyclerView(keyboard)
+        val symbolKey = findVisibleTextKey(keyboard, "符")
+        assertNotNull(rail)
+        assertNotNull(symbolKey)
+        assertTrue(bottomInRoot(rail!!) < keyboard.bottom)
+        assertEquals(0, leftInRoot(symbolKey!!))
+        assertEquals(bottomInRoot(rail), topInRoot(symbolKey))
 
         val labels = linkedSetOf<String>()
         collectTextLabels(keyboard, labels)
@@ -2299,4 +2312,23 @@ class RimeIceStage3Test {
         }
         return null
     }
+
+    private fun findRecyclerView(view: View): RecyclerView? {
+        if (view is RecyclerView) return view
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) {
+                findRecyclerView(view.getChildAt(index))?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun leftInRoot(view: View): Int =
+        generateSequence(view) { it.parent as? View }.sumOf { it.left }
+
+    private fun topInRoot(view: View): Int =
+        generateSequence(view) { it.parent as? View }.sumOf { it.top }
+
+    private fun bottomInRoot(view: View): Int =
+        topInRoot(view) + view.height
 }

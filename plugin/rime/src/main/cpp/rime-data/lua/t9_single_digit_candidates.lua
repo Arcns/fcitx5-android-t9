@@ -31,7 +31,7 @@ local function translator(input, seg, env)
         return
     end
     env.mem = env.mem or Memory(env.engine, env.engine.schema)
-    env.per_code_limit = env.per_code_limit or 4
+    env.per_code_limit = env.per_code_limit or 32
     env.base_quality = env.base_quality or 100000
 
     local seen = {}

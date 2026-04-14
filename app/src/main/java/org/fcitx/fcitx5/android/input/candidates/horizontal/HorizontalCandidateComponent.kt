@@ -247,13 +247,33 @@ class HorizontalCandidateComponent :
                 secondLayoutPassNeeded = false
             }
         }
-        val total = if (adapter.total > 0) adapter.total else candidates.size
+        val total = resolvePagedCandidateTotal(
+            previousTotal = adapter.total,
+            visibleCount = candidates.size,
+            hasPrev = data.hasPrev,
+            hasNext = data.hasNext
+        )
         val initial = candidates.mapIndexed { index, candidate ->
             IndexedCandidate(candidate = candidate, sourceIndex = index)
         }
         adapter.updateIndexedCandidates(initial.toTypedArray(), total)
         if (candidates.isEmpty()) {
             refreshExpanded(0)
+        }
+    }
+
+    companion object {
+        internal fun resolvePagedCandidateTotal(
+            previousTotal: Int,
+            visibleCount: Int,
+            hasPrev: Boolean,
+            hasNext: Boolean
+        ): Int {
+            return when {
+                previousTotal > 0 -> previousTotal
+                hasPrev || hasNext -> -1
+                else -> visibleCount
+            }
         }
     }
 

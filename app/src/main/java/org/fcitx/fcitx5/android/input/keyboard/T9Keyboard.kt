@@ -21,6 +21,12 @@ import org.fcitx.fcitx5.android.input.t9.T9SideRailEntry
 import org.fcitx.fcitx5.android.input.t9.T9SideRailUi
 import splitties.views.imageResource
 
+private const val T9_CONTENT_WIDTH_WEIGHT = 0.82f
+private const val T9_FUNCTION_COLUMN_WIDTH_WEIGHT = 0.18f
+private const val T9_RAIL_WIDTH_WEIGHT = 0.18f
+private const val T9_TOP_GRID_WIDTH_WEIGHT = 0.64f
+private const val T9_BOTTOM_SMALL_KEY_PERCENT = T9_RAIL_WIDTH_WEIGHT / T9_CONTENT_WIDTH_WEIGHT
+
 private class T9DigitKey(
     displayText: String,
     inputAct: String,
@@ -84,24 +90,30 @@ private class T9BackspaceKey(
     )
 )
 
-private fun t9SymbolPickerKey(): KeyDef =
+private fun t9SymbolPickerKey(
+    percentWidth: Float = T9_BOTTOM_SMALL_KEY_PERCENT,
+): KeyDef =
     TextPickerSwitchKey(
         text = "符",
         to = PickerWindow.Key.Symbol,
-        percentWidth = 0.18f,
+        percentWidth = percentWidth,
         variant = KeyDef.Appearance.Variant.Alternative
     )
 
-private fun t9BottomSwitchKey(text: String, to: String): KeyDef =
+private fun t9BottomSwitchKey(
+    text: String,
+    to: String,
+    percentWidth: Float = T9_BOTTOM_SMALL_KEY_PERCENT,
+): KeyDef =
     LayoutSwitchKey(
         displayText = text,
         to = to,
-        percentWidth = 0.18f,
+        percentWidth = percentWidth,
         variant = KeyDef.Appearance.Variant.Alternative
     )
 
 @SuppressLint("ViewConstructor")
-private class T9GridKeyboard(
+private class T9TopGridKeyboard(
     context: Context,
     theme: Theme,
 ) : BaseKeyboard(context, theme, Layout) {
@@ -122,12 +134,24 @@ private class T9GridKeyboard(
                 T9DigitKey("7", "7", "PQRS", longPressText = "p"),
                 T9DigitKey("8", "8", "TUV", longPressText = "t"),
                 T9DigitKey("9", "9", "WXYZ", longPressText = "w")
-            ),
+            )
+        )
+    }
+}
+
+@SuppressLint("ViewConstructor")
+private class T9BottomRowKeyboard(
+    context: Context,
+    theme: Theme,
+) : BaseKeyboard(context, theme, Layout) {
+
+    companion object {
+        val Layout: List<List<KeyDef>> = listOf(
             listOf(
                 t9SymbolPickerKey(),
                 t9BottomSwitchKey("123", NumberKeyboard.Name),
                 SpaceKey(),
-                t9BottomSwitchKey("ABC", TextKeyboard.Name)
+                RimeLanguageKey(percentWidth = T9_BOTTOM_SMALL_KEY_PERCENT)
             )
         )
     }
@@ -164,6 +188,7 @@ private class T9FunctionColumn(
     private fun createKeyView(def: KeyDef): KeyView {
         val keyView = when (val appearance = def.appearance) {
             is KeyDef.Appearance.AltText -> AltTextKeyView(context, theme, appearance)
+            is KeyDef.Appearance.DualText -> DualTextKeyView(context, theme, appearance)
             is KeyDef.Appearance.ImageText -> ImageTextKeyView(context, theme, appearance)
             is KeyDef.Appearance.Text -> TextKeyView(context, theme, appearance)
             is KeyDef.Appearance.Image -> ImageKeyView(context, theme, appearance)
@@ -331,27 +356,36 @@ private class T9FunctionColumn(
 private class T9MainKeyboard(
     context: Context,
     theme: Theme,
+    railUi: T9SideRailUi,
 ) : LinearLayout(context) {
 
-    private val contentKeyboard = T9GridKeyboard(context, theme)
+    private val topGridKeyboard = T9TopGridKeyboard(context, theme)
+    private val bottomRowKeyboard = T9BottomRowKeyboard(context, theme)
     private val functionColumn = T9FunctionColumn(context, theme)
+    private val leftContent = LinearLayout(context)
+    private val upperContent = LinearLayout(context)
 
     var keyActionListener: KeyActionListener?
-        get() = contentKeyboard.keyActionListener
+        get() = topGridKeyboard.keyActionListener
         set(value) {
-            contentKeyboard.keyActionListener = value
+            topGridKeyboard.keyActionListener = value
+            bottomRowKeyboard.keyActionListener = value
             functionColumn.keyActionListener = value
         }
 
     var popupActionListener: PopupActionListener?
-        get() = contentKeyboard.popupActionListener
+        get() = topGridKeyboard.popupActionListener
         set(value) {
-            contentKeyboard.popupActionListener = value
+            topGridKeyboard.popupActionListener = value
+            bottomRowKeyboard.popupActionListener = value
             functionColumn.popupActionListener = value
         }
 
     val backspace: ImageKeyView
         get() = functionColumn.backspace
+
+    val languageKey: DualTextKeyView
+        get() = bottomRowKeyboard.findViewById(R.id.button_lang)
 
     val `return`: ImageKeyView
         get() = functionColumn.`return`
@@ -360,21 +394,38 @@ private class T9MainKeyboard(
         orientation = HORIZONTAL
         layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
 
-        contentKeyboard.layoutParams = LayoutParams(0, LayoutParams.MATCH_PARENT, 0.82f)
-        functionColumn.layoutParams = LayoutParams(0, LayoutParams.MATCH_PARENT, 0.18f)
+        leftContent.orientation = VERTICAL
+        leftContent.layoutParams = LayoutParams(0, LayoutParams.MATCH_PARENT, T9_CONTENT_WIDTH_WEIGHT)
 
-        addView(contentKeyboard)
+        upperContent.orientation = HORIZONTAL
+        upperContent.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, 0, 3f)
+
+        railUi.layoutParams = LayoutParams(0, LayoutParams.MATCH_PARENT, T9_RAIL_WIDTH_WEIGHT)
+        topGridKeyboard.layoutParams = LayoutParams(0, LayoutParams.MATCH_PARENT, T9_TOP_GRID_WIDTH_WEIGHT)
+        bottomRowKeyboard.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
+        functionColumn.layoutParams = LayoutParams(0, LayoutParams.MATCH_PARENT, T9_FUNCTION_COLUMN_WIDTH_WEIGHT)
+
+        upperContent.addView(railUi)
+        upperContent.addView(topGridKeyboard)
+        leftContent.addView(upperContent)
+        leftContent.addView(bottomRowKeyboard)
+
+        addView(leftContent)
         addView(functionColumn)
     }
 
     fun onAttach() {
-        contentKeyboard.onAttach()
+        topGridKeyboard.onAttach()
+        bottomRowKeyboard.onAttach()
     }
 
     fun onDetach() {
-        contentKeyboard.onDetach()
-        contentKeyboard.keyActionListener = null
-        contentKeyboard.popupActionListener = null
+        topGridKeyboard.onDetach()
+        topGridKeyboard.keyActionListener = null
+        topGridKeyboard.popupActionListener = null
+        bottomRowKeyboard.onDetach()
+        bottomRowKeyboard.keyActionListener = null
+        bottomRowKeyboard.popupActionListener = null
         functionColumn.onDetach()
     }
 
@@ -383,11 +434,21 @@ private class T9MainKeyboard(
     }
 
     fun onPunctuationUpdate(mapping: Map<String, String>) {
-        contentKeyboard.onPunctuationUpdate(mapping)
+        topGridKeyboard.onPunctuationUpdate(mapping)
+        bottomRowKeyboard.onPunctuationUpdate(mapping)
     }
 
     fun onInputMethodUpdate(ime: org.fcitx.fcitx5.android.core.InputMethodEntry) {
-        contentKeyboard.onInputMethodUpdate(ime)
+        topGridKeyboard.onInputMethodUpdate(ime)
+        bottomRowKeyboard.onInputMethodUpdate(ime)
+    }
+
+    fun updateRimeLanguageKey(asciiMode: Boolean) {
+        if (asciiMode) {
+            languageKey.setLabels("英", "中")
+        } else {
+            languageKey.setLabels("中", "英")
+        }
     }
 }
 
@@ -406,7 +467,7 @@ class T9Keyboard(
 
     private val railComponent = T9SideRailComponent()
     private val railUi = T9SideRailUi(context, theme)
-    private val mainKeyboard = T9MainKeyboard(context, theme)
+    private val mainKeyboard = T9MainKeyboard(context, theme, railUi)
 
     private var punctuationMapping: Map<String, String> = emptyMap()
 
@@ -426,13 +487,9 @@ class T9Keyboard(
     var onRetypeRequested: (() -> Unit)? = null
 
     init {
-        orientation = HORIZONTAL
+        orientation = VERTICAL
         layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
-
-        railUi.layoutParams = LayoutParams(0, LayoutParams.MATCH_PARENT, 0.28f)
-        mainKeyboard.layoutParams = LayoutParams(0, LayoutParams.MATCH_PARENT, 0.72f)
-
-        addView(railUi)
+        mainKeyboard.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
         addView(mainKeyboard)
 
         railComponent.bind(railUi::submitState)
@@ -488,5 +545,9 @@ class T9Keyboard(
 
     fun onInputMethodUpdate(ime: org.fcitx.fcitx5.android.core.InputMethodEntry) {
         mainKeyboard.onInputMethodUpdate(ime)
+    }
+
+    fun updateRimeLanguageKey(asciiMode: Boolean) {
+        mainKeyboard.updateRimeLanguageKey(asciiMode)
     }
 }

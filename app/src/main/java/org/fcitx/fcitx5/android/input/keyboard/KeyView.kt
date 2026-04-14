@@ -17,8 +17,10 @@ import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
+import android.widget.LinearLayout
 import androidx.annotation.ColorInt
 import androidx.annotation.DrawableRes
 import androidx.annotation.FloatRange
@@ -31,6 +33,7 @@ import org.fcitx.fcitx5.android.data.theme.ThemePrefs.PunctuationPosition
 import org.fcitx.fcitx5.android.input.AutoScaleTextView
 import org.fcitx.fcitx5.android.input.keyboard.KeyDef.Appearance.Border
 import org.fcitx.fcitx5.android.input.keyboard.KeyDef.Appearance.Variant
+import org.fcitx.fcitx5.android.utils.alpha
 import org.fcitx.fcitx5.android.utils.styledFloat
 import org.fcitx.fcitx5.android.utils.unset
 import splitties.dimensions.dp
@@ -372,6 +375,82 @@ class AltTextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.AltText)
             return
         }
         applyLayout(newConfig.orientation)
+    }
+}
+
+@SuppressLint("ViewConstructor")
+class DualTextKeyView(ctx: Context, theme: Theme, val dualTextDef: KeyDef.Appearance.DualText) :
+    KeyView(ctx, theme, dualTextDef) {
+
+    private val container = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER
+        isClickable = false
+        isFocusable = false
+    }
+
+    val primaryText = AutoScaleTextView(context).apply {
+        isClickable = false
+        isFocusable = false
+        background = null
+        setTextSize(TypedValue.COMPLEX_UNIT_DIP, dualTextDef.primaryTextSize)
+        setTypeface(typeface, Typeface.BOLD)
+        textDirection = View.TEXT_DIRECTION_FIRST_STRONG_LTR
+        setTextColor(
+            when (dualTextDef.variant) {
+                Variant.Normal -> theme.keyTextColor
+                Variant.AltForeground, Variant.Alternative -> theme.altKeyTextColor
+                Variant.Accent -> theme.accentKeyTextColor
+            }
+        )
+    }
+
+    private val slashText = AutoScaleTextView(context).apply {
+        isClickable = false
+        isFocusable = false
+        background = null
+        text = "/"
+        setTextSize(TypedValue.COMPLEX_UNIT_DIP, dualTextDef.secondaryTextSize)
+        textDirection = View.TEXT_DIRECTION_FIRST_STRONG_LTR
+        setTextColor(
+            when (dualTextDef.variant) {
+                Variant.Normal -> theme.keyTextColor.alpha(0.5f)
+                Variant.AltForeground, Variant.Alternative -> theme.altKeyTextColor.alpha(0.5f)
+                Variant.Accent -> theme.accentKeyTextColor.alpha(0.5f)
+            }
+        )
+    }
+
+    val secondaryText = AutoScaleTextView(context).apply {
+        isClickable = false
+        isFocusable = false
+        background = null
+        setTextSize(TypedValue.COMPLEX_UNIT_DIP, dualTextDef.secondaryTextSize)
+        textDirection = View.TEXT_DIRECTION_FIRST_STRONG_LTR
+        setTextColor(
+            when (dualTextDef.variant) {
+                Variant.Normal -> theme.keyTextColor.alpha(0.5f)
+                Variant.AltForeground, Variant.Alternative -> theme.altKeyTextColor.alpha(0.5f)
+                Variant.Accent -> theme.accentKeyTextColor.alpha(0.5f)
+            }
+        )
+    }
+
+    init {
+        container.addView(primaryText)
+        container.addView(slashText)
+        container.addView(secondaryText)
+        appearanceView.apply {
+            add(container, lParams(wrapContent, wrapContent) {
+                centerInParent()
+            })
+        }
+        setLabels(dualTextDef.primaryText, dualTextDef.secondaryText)
+    }
+
+    fun setLabels(primary: String, secondary: String) {
+        primaryText.text = primary
+        secondaryText.text = secondary
     }
 }
 

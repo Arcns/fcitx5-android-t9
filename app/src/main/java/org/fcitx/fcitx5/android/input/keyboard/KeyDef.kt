@@ -61,6 +61,19 @@ open class KeyDef(
             viewId: Int = -1,
         ) : Text(displayText, textSize, textStyle, percentWidth, variant, border, margin, viewId)
 
+        class DualText(
+            val primaryText: String,
+            val secondaryText: String,
+            val primaryTextSize: Float,
+            val secondaryTextSize: Float,
+            percentWidth: Float = 0.1f,
+            variant: Variant = Variant.Normal,
+            border: Border = Border.Default,
+            margin: Boolean = true,
+            viewId: Int = -1,
+            soundEffect: InputFeedbacks.SoundEffect = InputFeedbacks.SoundEffect.Standard
+        ) : Appearance(percentWidth, variant, border, margin, viewId, soundEffect)
+
         class Image(
             @DrawableRes
             val src: Int,

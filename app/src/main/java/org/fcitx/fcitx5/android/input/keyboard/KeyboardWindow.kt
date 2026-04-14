@@ -15,6 +15,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import androidx.transition.Slide
 import kotlinx.coroutines.launch
+import org.fcitx.fcitx5.android.core.Action
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.FcitxKeyMapping
@@ -97,6 +98,11 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
     private var punctuationMapping: Map<String, String> = emptyMap()
     private var t9StateJob: Job? = null
     private val t9SessionBridge = T9SessionBridge()
+    private var rimeAsciiMode = RimeAsciiModeStatus(enabled = false, toggleActionId = null)
+    private var rimeLanguageState = RimeLanguageStateMachine.State(
+        keyboard = RimeLanguageStateMachine.Keyboard.Text,
+        returnTarget = RimeLanguageStateMachine.ReturnTarget.TextChinese
+    )
 
     private val currentKeyboard: View? get() = keyboards[currentKeyboardName]
     private val currentT9Keyboard: T9Keyboard? get() = currentKeyboard as? T9Keyboard
@@ -134,6 +140,8 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
                 }
                 else -> switchLayout(it.act)
             }
+        } else if (it is KeyAction.RimeAsciiToggleAction) {
+            toggleRimeAsciiMode()
         } else if (
             isAuthoritativeT9Context() &&
             it is KeyAction.SymAction &&
@@ -279,7 +287,59 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
         return when (editorClass) {
             InputType.TYPE_CLASS_NUMBER,
             InputType.TYPE_CLASS_PHONE -> NumberKeyboard.Name
-            else -> if (schemaId == T9Keyboard.SchemaId) T9Keyboard.Name else TextKeyboard.Name
+            else -> when {
+                schemaId == T9Keyboard.SchemaId && !rimeAsciiMode.enabled -> T9Keyboard.Name
+                else -> TextKeyboard.Name
+            }
+        }
+    }
+
+    private fun refreshRimeLanguageKeyLabels() {
+        (keyboards[TextKeyboard.Name] as? TextKeyboard)?.updateRimeLanguageKey(rimeAsciiMode.enabled)
+        (keyboards[T9Keyboard.Name] as? T9Keyboard)?.updateRimeLanguageKey(rimeAsciiMode.enabled)
+    }
+
+    private fun syncRimeLanguageState(ime: InputMethodEntry, actions: Array<Action>) {
+        if (ime.uniqueName != "rime") {
+            rimeAsciiMode = RimeAsciiModeStatus(enabled = false, toggleActionId = null)
+            rimeLanguageState = RimeLanguageStateMachine.State(
+                keyboard = RimeLanguageStateMachine.Keyboard.Text,
+                returnTarget = RimeLanguageStateMachine.ReturnTarget.TextChinese
+            )
+            refreshRimeLanguageKeyLabels()
+            return
+        }
+
+        rimeAsciiMode = RimeAsciiMode.fromStatusArea(actions)
+        rimeLanguageState = RimeLanguageStateMachine.onSchemaChanged(rimeLanguageState, currentSchemaId)
+        if (currentSchemaId == T9Keyboard.SchemaId && rimeAsciiMode.enabled) {
+            rimeLanguageState = rimeLanguageState.copy(
+                keyboard = RimeLanguageStateMachine.Keyboard.Text,
+                returnTarget = RimeLanguageStateMachine.ReturnTarget.T9Chinese
+            )
+        }
+        refreshRimeLanguageKeyLabels()
+    }
+
+    private fun toggleRimeAsciiMode() {
+        val ime = fcitx.runImmediately { inputMethodEntryCached }
+        if (ime.uniqueName != "rime") return
+        val status = RimeAsciiMode.fromStatusArea(fcitx.runImmediately { statusAreaActionsCached })
+        val toggleActionId = status.toggleActionId ?: return
+
+        rimeLanguageState = if (status.enabled) {
+            RimeLanguageStateMachine.onToggleFromEnglish(rimeLanguageState)
+        } else {
+            val keyboard = if (currentSchemaId == T9Keyboard.SchemaId) {
+                RimeLanguageStateMachine.Keyboard.T9
+            } else {
+                RimeLanguageStateMachine.Keyboard.Text
+            }
+            RimeLanguageStateMachine.onToggleFromChinese(rimeLanguageState.copy(keyboard = keyboard))
+        }
+
+        service.lifecycleScope.launch {
+            fcitx.runOnReady { activateAction(toggleActionId) }
         }
     }
 
@@ -310,10 +370,12 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
         }
         if (target == currentKeyboardName) {
             ime?.let { updateInputMethodOnCurrentKeyboard(it) }
+            refreshRimeLanguageKeyLabels()
             return
         }
         detachCurrentLayout()
         attachLayout(target, ime)
+        refreshRimeLanguageKeyLabels()
         if (windowManager.isAttached(this)) {
             notifyBarLayoutChanged()
         }
@@ -364,7 +426,27 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
         if (ime.uniqueName != "rime") {
             layoutRefreshGeneration++
             currentSchemaId = ""
+            syncRimeLanguageState(ime, emptyArray())
             refreshLayout(ime)
+            return
+        }
+        val generation = ++layoutRefreshGeneration
+        service.lifecycleScope.launch {
+            val schemaId = fcitx.runOnReady { currentSchema() }
+            val actions = fcitx.runOnReady { statusArea() }
+            ContextCompat.getMainExecutor(service).execute {
+                if (generation != layoutRefreshGeneration) return@execute
+                currentSchemaId = schemaId
+                syncRimeLanguageState(ime, actions)
+                refreshLayout(ime)
+            }
+        }
+    }
+
+    override fun onStatusAreaUpdate(actions: Array<Action>) {
+        val ime = fcitx.runImmediately { inputMethodEntryCached }
+        if (ime.uniqueName != "rime") {
+            syncRimeLanguageState(ime, actions)
             return
         }
         val generation = ++layoutRefreshGeneration
@@ -373,6 +455,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
             ContextCompat.getMainExecutor(service).execute {
                 if (generation != layoutRefreshGeneration) return@execute
                 currentSchemaId = schemaId
+                syncRimeLanguageState(ime, actions)
                 refreshLayout(ime)
             }
         }
@@ -407,6 +490,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
             }
         }
         bindCurrentKeyboard()
+        refreshRimeLanguageKeyLabels()
         notifyBarLayoutChanged()
     }
 

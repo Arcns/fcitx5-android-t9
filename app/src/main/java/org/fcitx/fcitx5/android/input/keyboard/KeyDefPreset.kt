@@ -204,6 +204,27 @@ class LanguageKey : KeyDef(
     )
 )
 
+class RimeLanguageKey(
+    primaryText: String = "中",
+    secondaryText: String = "英",
+    percentWidth: Float = 0.15f,
+    variant: Variant = Variant.Alternative
+) : KeyDef(
+    Appearance.DualText(
+        primaryText = primaryText,
+        secondaryText = secondaryText,
+        primaryTextSize = 22f,
+        secondaryTextSize = 16f,
+        percentWidth = percentWidth,
+        variant = variant,
+        viewId = R.id.button_lang
+    ),
+    setOf(
+        Behavior.Press(KeyAction.RimeAsciiToggleAction),
+        Behavior.LongPress(KeyAction.ShowInputMethodPickerAction)
+    )
+)
+
 class SpaceKey : KeyDef(
     Appearance.Text(
         displayText = " ",

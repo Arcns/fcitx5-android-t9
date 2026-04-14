@@ -29,6 +29,8 @@ sealed class KeyAction {
 
     data object LangSwitchAction : KeyAction()
 
+    data object RimeAsciiToggleAction : KeyAction()
+
     data object ShowInputMethodPickerAction : KeyAction()
 
     data class LayoutSwitchAction(val act: String = "") : KeyAction()

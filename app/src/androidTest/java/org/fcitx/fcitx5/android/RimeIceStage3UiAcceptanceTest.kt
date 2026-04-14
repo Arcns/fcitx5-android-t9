@@ -515,6 +515,69 @@ class RimeIceStage3UiAcceptanceTest {
     }
 
     @Test
+    fun singleDigitT9InputShowsExpandButtonWhenEngineHasMoreThanFirstPage() = runBlocking {
+        val activity = prepareVisibleT9Ime()
+        try {
+            val service = waitForRunningFcitxService()
+            withServiceFcitx(service) {
+                setCandidatePagingMode(1)
+            }
+
+            tapVisibleT9Digit("2")
+
+            val engineCandidates = withServiceFcitx(service) {
+                getCandidates(0, 20).toList()
+            }
+            assertTrue(
+                "Expected engine-side candidate pool for single digit 2 to exceed the first page; candidates=$engineCandidates",
+                engineCandidates.size > 5
+            )
+
+            tapExpandCandidateButton()
+
+            val expandedRows = waitForExpandedCandidateRows { rows ->
+                rows.size >= 6
+            }
+            assertTrue(
+                "Expanded candidate window should expose more than the first five candidates for single digit 2; rows=$expandedRows engineCandidates=$engineCandidates",
+                expandedRows.size >= 6
+            )
+        } finally {
+            finishActivity(activity)
+        }
+    }
+
+    @Test
+    fun tappingExpandedSingleDigitCandidateBeyondFirstPageCommitsWithoutCrash() = runBlocking {
+        val activity = prepareVisibleT9Ime()
+        try {
+            val service = waitForRunningFcitxService()
+            val editText = activity.findViewById<EditText>(R.id.clipboard_edit_text)
+            withServiceFcitx(service) {
+                setCandidatePagingMode(1)
+            }
+
+            tapVisibleT9Digit("2")
+            tapExpandCandidateButton()
+
+            val expandedRows = waitForExpandedCandidateRows { rows ->
+                rows.size >= 6
+            }
+            val targetRow = expandedRows[5]
+
+            tapExpandedCandidateRowAt(5)
+            waitForHostText(editText, targetRow.text)
+
+            assertTrue(
+                "Expanded candidate tap should commit the tapped row without crashing; row=$targetRow rows=$expandedRows",
+                targetRow.text.isNotBlank()
+            )
+        } finally {
+            finishActivity(activity)
+        }
+    }
+
+    @Test
     fun expandingAndCollapsingCandidatesKeepsLiveSideRailState() = runBlocking {
         val activity = prepareVisibleT9Ime()
         try {
@@ -1472,6 +1535,34 @@ class RimeIceStage3UiAcceptanceTest {
             delay(100)
         }
         fail("Timed out waiting for expanded candidate row '$expectedText'; lastRows=$lastRows")
+        throw AssertionError("unreachable")
+    }
+
+    private suspend fun tapExpandedCandidateRowAt(position: Int) {
+        val deadline = SystemClock.uptimeMillis() + UI_WAIT_TIMEOUT_MS
+        var lastRows = emptyList<ExpandedCandidateRowSnapshot>()
+        while (SystemClock.uptimeMillis() < deadline) {
+            val service = findRunningFcitxService()
+            val recyclerView = service?.let(::extractExpandedCandidateRecyclerView)
+            if (service != null) {
+                lastRows = readExpandedCandidateRows(service)
+            }
+            if (recyclerView != null) {
+                readOnMain {
+                    recyclerView.scrollToPosition(position)
+                }
+                delay(75)
+                val holder = readOnMain {
+                    recyclerView.findViewHolderForAdapterPosition(position) as? CandidateViewHolder
+                }
+                if (holder != null && hasUsableBounds(holder.itemView)) {
+                    tapViewOnScreen(holder.itemView)
+                    return
+                }
+            }
+            delay(100)
+        }
+        fail("Timed out waiting for expanded candidate row at position=$position; lastRows=$lastRows")
         throw AssertionError("unreachable")
     }
 
