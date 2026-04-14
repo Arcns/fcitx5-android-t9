@@ -128,4 +128,37 @@ class T9SessionBridgeTest {
             fallback
         )
     }
+
+    @Test
+    fun singleDigitRailKeepsNumericOptionAsDirectCommitItem() {
+        val bridge = T9SessionBridge()
+
+        val state = bridge.sync(
+            rawInput = "2",
+            caret = 1,
+            preedit = "2"
+        )
+
+        val digitItem = state.items.first { it.text == "2" }
+
+        assertEquals(T9SideRailComponent.Mode.Candidate, state.mode)
+        assertEquals(T9SideRailComponent.Kind.DirectCommit, digitItem.kind)
+        assertNull(digitItem.entry)
+        assertFalse(digitItem.selected)
+    }
+
+    @Test
+    fun clickingSingleDigitRailDirectCommitItemDoesNotEmitReplaceInputCommand() {
+        val bridge = T9SessionBridge()
+        val state = bridge.sync(
+            rawInput = "2",
+            caret = 1,
+            preedit = "2"
+        )
+        val digitItem = state.items.first { it.text == "2" }
+
+        val command = bridge.onRailItemClick(digitItem)
+
+        assertNull(command)
+    }
 }

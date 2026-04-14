@@ -35,11 +35,30 @@ class T9SessionBridge(
         return coordinator.onBackspace()
     }
 
-    private fun railState(state: T9UiState): T9SideRailComponent.State {
+    fun railState(state: T9UiState): T9SideRailComponent.State {
         return if (state.sideRailEntries.isEmpty()) {
             T9SideRailComponent.punctuationState(punctuationMapping)
         } else {
-            T9SideRailComponent.candidateState(state.sideRailEntries)
+            T9SideRailComponent.State(
+                mode = T9SideRailComponent.Mode.Candidate,
+                items = state.sideRailEntries.map { entry ->
+                    if (entry.text.toIntOrNull() != null) {
+                        T9SideRailComponent.Item(
+                            text = entry.text,
+                            kind = T9SideRailComponent.Kind.DirectCommit,
+                            selected = false,
+                            entry = null
+                        )
+                    } else {
+                        T9SideRailComponent.Item(
+                            text = entry.text,
+                            kind = T9SideRailComponent.Kind.Candidate,
+                            selected = entry.selected,
+                            entry = entry
+                        )
+                    }
+                }
+            )
         }
     }
 }

@@ -14,6 +14,7 @@ class T9SideRailComponent {
     enum class Kind {
         Punctuation,
         Candidate,
+        DirectCommit,
     }
 
     data class Item(

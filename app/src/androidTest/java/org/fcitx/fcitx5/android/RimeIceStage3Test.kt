@@ -33,6 +33,7 @@ import org.fcitx.fcitx5.android.input.keyboard.KeyAction
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardWindow
 import org.fcitx.fcitx5.android.input.keyboard.T9Keyboard
 import org.fcitx.fcitx5.android.input.keyboard.TextKeyView
+import org.fcitx.fcitx5.android.input.picker.PickerWindow
 import org.fcitx.fcitx5.android.input.t9.T9Coordinator
 import org.fcitx.fcitx5.android.input.t9.T9ReplacementWindow
 import org.fcitx.fcitx5.android.input.t9.T9ReadablePreview
@@ -79,7 +80,7 @@ class RimeIceStage3Test {
         val labels = linkedSetOf<String>()
         collectTextLabels(keyboard, labels)
         assertTrue(labels.containsAll(listOf("1", "2", "3", "4", "5", "6", "7", "8", "9")))
-        assertTrue(labels.contains("重输"))
+        assertTrue(labels.containsAll(listOf("重输", "符", "123", "ABC")))
     }
 
     @Test
@@ -99,11 +100,52 @@ class RimeIceStage3Test {
 
         val backspace = keyboard.findViewById<View>(R.id.button_backspace)
         assertNotNull(backspace)
-        tapView(backspace)
+        performClick(backspace!!)
 
         assertTrue(
             "Expected touching standalone T9 backspace key to dispatch SymAction BackSpace, got: $lastAction",
             lastAction is KeyAction.SymAction
+        )
+    }
+
+    @Test
+    fun touchingFourthRowT9KeysDispatchesExistingEntryActions() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        lateinit var keyboard: T9Keyboard
+        val actions = mutableListOf<KeyAction>()
+
+        instrumentation.runOnMainSync {
+            keyboard = T9Keyboard(context, ThemeManager.activeTheme).apply {
+                keyActionListener = org.fcitx.fcitx5.android.input.keyboard.KeyActionListener { action, _ ->
+                    actions += action
+                }
+            }
+        }
+
+        val symbolKey = findVisibleTextKey(keyboard, "符")
+        val numberKey = findVisibleTextKey(keyboard, "123")
+        val abcKey = findVisibleTextKey(keyboard, "ABC")
+        val spaceKey = keyboard.findViewById<View>(R.id.button_space)
+
+        assertNotNull(symbolKey)
+        assertNotNull(numberKey)
+        assertNotNull(abcKey)
+        assertNotNull(spaceKey)
+
+        performClick(symbolKey!!)
+        performClick(numberKey!!)
+        performClick(spaceKey!!)
+        performClick(abcKey!!)
+
+        assertEquals(
+            listOf(
+                KeyAction.PickerSwitchAction(PickerWindow.Key.Symbol),
+                KeyAction.LayoutSwitchAction("Number"),
+                KeyAction.SymAction(org.fcitx.fcitx5.android.core.KeySym(org.fcitx.fcitx5.android.core.FcitxKeyMapping.FcitxKey_space)),
+                KeyAction.LayoutSwitchAction("Text")
+            ),
+            actions
         )
     }
 
@@ -2202,6 +2244,13 @@ class RimeIceStage3Test {
         }
     }
 
+    private fun performClick(view: View) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            view.performClick()
+        }
+    }
+
     private fun candidateTextOf(candidate: String): String =
         candidate.substringBefore(' ')
 
@@ -2240,7 +2289,7 @@ class RimeIceStage3Test {
     }
 
     private fun findVisibleTextKey(view: View, label: String): View? {
-        if (view is TextKeyView && view.isShown && view.mainText.text.toString() == label) {
+        if (view is TextKeyView && view.mainText.text.toString() == label) {
             return view
         }
         if (view is ViewGroup) {

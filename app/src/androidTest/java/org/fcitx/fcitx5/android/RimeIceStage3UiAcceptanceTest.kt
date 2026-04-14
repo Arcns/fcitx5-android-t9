@@ -135,6 +135,58 @@ class RimeIceStage3UiAcceptanceTest {
     }
 
     @Test
+    fun clickingVisibleSingleDigitRailOptionCommitsDigitAndClearsComposition() = runBlocking {
+        val activity = prepareVisibleT9Ime()
+        try {
+            val service = waitForRunningFcitxService()
+            withServiceFcitx(service) {
+                setCandidatePagingMode(1)
+            }
+
+            val editText = activity.findViewById<EditText>(R.id.clipboard_edit_text)
+            tapVisibleT9Digit("2")
+
+            waitForVisibleSideRailItems { items ->
+                items.map { it.text }.contains("2")
+            }
+
+            tapVisibleSideRailItem("2")
+
+            waitForHostText(editText, "2")
+            waitForClearedT9Composition(service)
+        } finally {
+            finishActivity(activity)
+        }
+    }
+
+    @Test
+    fun requestingSingleDigitRailDirectCommitFromServiceCommitsDigitAndClearsComposition() = runBlocking {
+        val activity = prepareVisibleT9Ime()
+        try {
+            val service = waitForRunningFcitxService()
+            withServiceFcitx(service) {
+                setCandidatePagingMode(1)
+            }
+
+            val editText = activity.findViewById<EditText>(R.id.clipboard_edit_text)
+            tapVisibleT9Digit("2")
+
+            waitForVisibleSideRailItems { items ->
+                items.map { it.text }.contains("2")
+            }
+
+            readOnMain {
+                service.onT9DirectCommitRequested("2")
+            }
+
+            waitForHostText(editText, "2")
+            waitForClearedT9Composition(service)
+        } finally {
+            finishActivity(activity)
+        }
+    }
+
+    @Test
     fun digit23VisibleRailFlowKeepsTopPreviewAndCandidatesInSync() = runBlocking {
         val activity = prepareVisibleT9Ime()
         try {

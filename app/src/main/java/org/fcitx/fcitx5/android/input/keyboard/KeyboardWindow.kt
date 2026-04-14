@@ -31,6 +31,7 @@ import org.fcitx.fcitx5.android.input.dependency.theme
 import org.fcitx.fcitx5.android.input.picker.PickerWindow
 import org.fcitx.fcitx5.android.input.popup.PopupActionListener
 import org.fcitx.fcitx5.android.input.popup.PopupComponent
+import org.fcitx.fcitx5.android.input.t9.T9SessionBridge
 import org.fcitx.fcitx5.android.input.wm.EssentialWindow
 import org.fcitx.fcitx5.android.input.wm.InputWindow
 import org.fcitx.fcitx5.android.input.wm.InputWindowManager
@@ -95,6 +96,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
     private var lastSymbolType: String by AppPrefs.getInstance().internal.lastSymbolLayout
     private var punctuationMapping: Map<String, String> = emptyMap()
     private var t9StateJob: Job? = null
+    private val t9SessionBridge = T9SessionBridge()
 
     private val currentKeyboard: View? get() = keyboards[currentKeyboardName]
     private val currentT9Keyboard: T9Keyboard? get() = currentKeyboard as? T9Keyboard
@@ -107,7 +109,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
         if (!service.isT9ModeActive || state.sideRailEntries.isEmpty()) {
             keyboard.submitRailPunctuation(punctuationMapping)
         } else {
-            keyboard.submitRailCandidates(state.sideRailEntries)
+            keyboard.submitRailState(t9SessionBridge.railState(state))
         }
     }
 
@@ -241,6 +243,9 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
                                     KeyAction.CommitAction(item.text),
                                     KeyActionListener.Source.Keyboard
                                 )
+                            }
+                            org.fcitx.fcitx5.android.input.t9.T9SideRailComponent.Kind.DirectCommit -> {
+                                service.onT9DirectCommitRequested(item.text)
                             }
                         }
                     }

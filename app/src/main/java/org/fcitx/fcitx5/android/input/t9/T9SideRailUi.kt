@@ -134,6 +134,7 @@ class T9SideRailUi(
             title.setTextColor(
                 when (item.kind) {
                     T9SideRailComponent.Kind.Candidate -> theme.candidateTextColor
+                    T9SideRailComponent.Kind.DirectCommit -> theme.candidateTextColor
                     T9SideRailComponent.Kind.Punctuation -> theme.keyTextColor
                 }
             )
@@ -149,7 +150,8 @@ class T9SideRailUi(
             )
             val selectedAlpha = when {
                 item.selected -> 0.28f
-                item.kind == T9SideRailComponent.Kind.Candidate -> 0.16f
+                item.kind == T9SideRailComponent.Kind.Candidate ||
+                    item.kind == T9SideRailComponent.Kind.DirectCommit -> 0.16f
                 else -> 0.10f
             }
             backgroundDrawable.setStroke(

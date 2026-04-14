@@ -11,8 +11,11 @@ import android.widget.LinearLayout.LayoutParams
 import androidx.annotation.DrawableRes
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.InputFeedbacks
+import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.Theme
+import org.fcitx.fcitx5.android.input.picker.PickerWindow
 import org.fcitx.fcitx5.android.input.popup.PopupActionListener
+import org.fcitx.fcitx5.android.input.popup.PopupAction
 import org.fcitx.fcitx5.android.input.t9.T9SideRailComponent
 import org.fcitx.fcitx5.android.input.t9.T9SideRailEntry
 import org.fcitx.fcitx5.android.input.t9.T9SideRailUi
@@ -46,7 +49,7 @@ private class T9RetypeKey : KeyDef(
         displayText = "重输",
         textSize = 14f,
         src = R.drawable.ic_baseline_redo_24,
-        percentWidth = 0.18f,
+        percentWidth = 0f,
         variant = KeyDef.Appearance.Variant.Alternative
     ),
     behaviors = setOf(
@@ -66,7 +69,7 @@ private class T9RetypeKey : KeyDef(
 )
 
 private class T9BackspaceKey(
-    percentWidth: Float = 0.15f,
+    percentWidth: Float = 0f,
 ) : KeyDef(
     appearance = KeyDef.Appearance.Image(
         src = R.drawable.ic_baseline_backspace_24,
@@ -81,8 +84,24 @@ private class T9BackspaceKey(
     )
 )
 
+private fun t9SymbolPickerKey(): KeyDef =
+    TextPickerSwitchKey(
+        text = "符",
+        to = PickerWindow.Key.Symbol,
+        percentWidth = 0.18f,
+        variant = KeyDef.Appearance.Variant.Alternative
+    )
+
+private fun t9BottomSwitchKey(text: String, to: String): KeyDef =
+    LayoutSwitchKey(
+        displayText = text,
+        to = to,
+        percentWidth = 0.18f,
+        variant = KeyDef.Appearance.Variant.Alternative
+    )
+
 @SuppressLint("ViewConstructor")
-private class T9MainKeyboard(
+private class T9GridKeyboard(
     context: Context,
     theme: Theme,
 ) : BaseKeyboard(context, theme, Layout) {
@@ -92,29 +111,283 @@ private class T9MainKeyboard(
             listOf(
                 T9DigitKey("1", "'", "'", longPressText = "'"),
                 T9DigitKey("2", "2", "ABC"),
-                T9DigitKey("3", "3", "DEF"),
-                T9BackspaceKey(0.18f)
+                T9DigitKey("3", "3", "DEF")
             ),
             listOf(
                 T9DigitKey("4", "4", "GHI", longPressText = "g"),
                 T9DigitKey("5", "5", "JKL", longPressText = "j"),
-                T9DigitKey("6", "6", "MNO", longPressText = "m"),
-                T9RetypeKey()
+                T9DigitKey("6", "6", "MNO", longPressText = "m")
             ),
             listOf(
                 T9DigitKey("7", "7", "PQRS", longPressText = "p"),
                 T9DigitKey("8", "8", "TUV", longPressText = "t"),
-                T9DigitKey("9", "9", "WXYZ", longPressText = "w"),
-                ReturnKey(0.18f)
+                T9DigitKey("9", "9", "WXYZ", longPressText = "w")
+            ),
+            listOf(
+                t9SymbolPickerKey(),
+                t9BottomSwitchKey("123", NumberKeyboard.Name),
+                SpaceKey(),
+                t9BottomSwitchKey("ABC", TextKeyboard.Name)
             )
         )
     }
+}
 
-    val backspace: ImageKeyView by lazy { findViewById(R.id.button_backspace) }
-    val `return`: ImageKeyView by lazy { findViewById(R.id.button_return) }
+@SuppressLint("ViewConstructor")
+private class T9FunctionColumn(
+    context: Context,
+    private val theme: Theme,
+) : LinearLayout(context) {
+    private val prefs = AppPrefs.getInstance()
+    private val popupOnKeyPress by prefs.keyboard.popupOnKeyPress
+    private val hapticOnRepeat by prefs.keyboard.hapticOnRepeat
 
-    override fun onReturnDrawableUpdate(returnDrawable: Int) {
+    private val backspaceDef = T9BackspaceKey()
+    private val retypeDef = T9RetypeKey()
+    private val returnDef = ReturnKey(percentWidth = 0f)
+
+    var keyActionListener: KeyActionListener? = null
+    var popupActionListener: PopupActionListener? = null
+
+    val backspace: ImageKeyView = createKeyView(backspaceDef) as ImageKeyView
+    val retype: ImageTextKeyView = createKeyView(retypeDef) as ImageTextKeyView
+    val `return`: ImageKeyView = createKeyView(returnDef) as ImageKeyView
+
+    init {
+        orientation = VERTICAL
+
+        addView(backspace, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        addView(retype, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        addView(`return`, LayoutParams(LayoutParams.MATCH_PARENT, 0, 2f))
+    }
+
+    private fun createKeyView(def: KeyDef): KeyView {
+        val keyView = when (val appearance = def.appearance) {
+            is KeyDef.Appearance.AltText -> AltTextKeyView(context, theme, appearance)
+            is KeyDef.Appearance.ImageText -> ImageTextKeyView(context, theme, appearance)
+            is KeyDef.Appearance.Text -> TextKeyView(context, theme, appearance)
+            is KeyDef.Appearance.Image -> ImageKeyView(context, theme, appearance)
+        }
+
+        keyView.soundEffect = def.appearance.soundEffect
+        def.behaviors.forEach { behavior ->
+            when (behavior) {
+                is KeyDef.Behavior.Press -> keyView.setOnClickListener {
+                    onAction(behavior.action)
+                }
+                is KeyDef.Behavior.LongPress -> keyView.setOnLongClickListener {
+                    onAction(behavior.action)
+                    true
+                }
+                is KeyDef.Behavior.Repeat -> {
+                    keyView.repeatEnabled = true
+                    keyView.onRepeatListener = { view ->
+                        onAction(behavior.action)
+                        if (hapticOnRepeat) InputFeedbacks.hapticFeedback(view)
+                    }
+                }
+                is KeyDef.Behavior.DoubleTap -> {
+                    keyView.doubleTapEnabled = true
+                    keyView.onDoubleTapListener = {
+                        onAction(behavior.action)
+                    }
+                }
+                is KeyDef.Behavior.Swipe -> Unit
+            }
+        }
+        def.popup?.forEach { popup ->
+            when (popup) {
+                is KeyDef.Popup.Menu -> {
+                    keyView.setOnLongClickListener { view ->
+                        view as KeyView
+                        onPopupAction(PopupAction.ShowMenuAction(view.id, popup, view.bounds))
+                        false
+                    }
+                    val oldOnGestureListener =
+                        keyView.onGestureListener ?: CustomGestureView.OnGestureListener.Empty
+                    keyView.swipeEnabled = true
+                    keyView.onGestureListener = CustomGestureView.OnGestureListener { view, event ->
+                        view as KeyView
+                        when (event.type) {
+                            CustomGestureView.GestureType.Move -> {
+                                onPopupChangeFocus(view.id, event.x, event.y)
+                            }
+                            CustomGestureView.GestureType.Up -> {
+                                onPopupTrigger(view.id)
+                            }
+                            else -> false
+                        } || oldOnGestureListener.onGesture(view, event)
+                    }
+                }
+                is KeyDef.Popup.Keyboard -> {
+                    keyView.setOnLongClickListener { view ->
+                        view as KeyView
+                        onPopupAction(PopupAction.ShowKeyboardAction(view.id, popup, view.bounds))
+                        false
+                    }
+                    val oldOnGestureListener =
+                        keyView.onGestureListener ?: CustomGestureView.OnGestureListener.Empty
+                    keyView.swipeEnabled = true
+                    keyView.onGestureListener = CustomGestureView.OnGestureListener { view, event ->
+                        view as KeyView
+                        when (event.type) {
+                            CustomGestureView.GestureType.Move -> {
+                                onPopupChangeFocus(view.id, event.x, event.y)
+                            }
+                            CustomGestureView.GestureType.Up -> {
+                                onPopupTrigger(view.id)
+                            }
+                            else -> false
+                        } || oldOnGestureListener.onGesture(view, event)
+                    }
+                }
+                is KeyDef.Popup.AltPreview -> {
+                    val oldOnGestureListener =
+                        keyView.onGestureListener ?: CustomGestureView.OnGestureListener.Empty
+                    keyView.onGestureListener = CustomGestureView.OnGestureListener { view, event ->
+                        view as KeyView
+                        if (popupOnKeyPress) {
+                            when (event.type) {
+                                CustomGestureView.GestureType.Down -> onPopupAction(
+                                    PopupAction.PreviewAction(view.id, popup.content, view.bounds)
+                                )
+                                CustomGestureView.GestureType.Move -> {
+                                    val text =
+                                        if (event.totalY < 0) popup.alternative else popup.content
+                                    onPopupAction(
+                                        PopupAction.PreviewUpdateAction(view.id, text)
+                                    )
+                                }
+                                CustomGestureView.GestureType.Up -> {
+                                    onPopupAction(PopupAction.DismissAction(view.id))
+                                }
+                            }
+                        }
+                        oldOnGestureListener.onGesture(view, event)
+                    }
+                }
+                is KeyDef.Popup.Preview -> {
+                    val oldOnGestureListener =
+                        keyView.onGestureListener ?: CustomGestureView.OnGestureListener.Empty
+                    keyView.onGestureListener = CustomGestureView.OnGestureListener { view, event ->
+                        view as KeyView
+                        if (popupOnKeyPress) {
+                            when (event.type) {
+                                CustomGestureView.GestureType.Down -> onPopupAction(
+                                    PopupAction.PreviewAction(view.id, popup.content, view.bounds)
+                                )
+                                CustomGestureView.GestureType.Up -> {
+                                    onPopupAction(PopupAction.DismissAction(view.id))
+                                }
+                                else -> Unit
+                            }
+                        }
+                        oldOnGestureListener.onGesture(view, event)
+                    }
+                }
+            }
+        }
+
+        return keyView
+    }
+
+    private fun onAction(
+        action: KeyAction,
+        source: KeyActionListener.Source = KeyActionListener.Source.Keyboard
+    ) {
+        keyActionListener?.onKeyAction(action, source)
+    }
+
+    private fun onPopupAction(action: PopupAction) {
+        popupActionListener?.onPopupAction(action)
+    }
+
+    private fun onPopupChangeFocus(viewId: Int, x: Float, y: Float): Boolean {
+        val changeFocusAction = PopupAction.ChangeFocusAction(viewId, x, y)
+        popupActionListener?.onPopupAction(changeFocusAction)
+        return changeFocusAction.outResult
+    }
+
+    private fun onPopupTrigger(viewId: Int): Boolean {
+        val triggerAction = PopupAction.TriggerAction(viewId)
+        onPopupAction(triggerAction)
+        val action = triggerAction.outAction ?: return false
+        onAction(action, KeyActionListener.Source.Popup)
+        onPopupAction(PopupAction.DismissAction(viewId))
+        return true
+    }
+
+    fun onDetach() {
+        keyActionListener = null
+        popupActionListener = null
+    }
+
+    fun onReturnDrawableUpdate(returnDrawable: Int) {
         `return`.img.imageResource = returnDrawable
+    }
+}
+
+@SuppressLint("ViewConstructor")
+private class T9MainKeyboard(
+    context: Context,
+    theme: Theme,
+) : LinearLayout(context) {
+
+    private val contentKeyboard = T9GridKeyboard(context, theme)
+    private val functionColumn = T9FunctionColumn(context, theme)
+
+    var keyActionListener: KeyActionListener?
+        get() = contentKeyboard.keyActionListener
+        set(value) {
+            contentKeyboard.keyActionListener = value
+            functionColumn.keyActionListener = value
+        }
+
+    var popupActionListener: PopupActionListener?
+        get() = contentKeyboard.popupActionListener
+        set(value) {
+            contentKeyboard.popupActionListener = value
+            functionColumn.popupActionListener = value
+        }
+
+    val backspace: ImageKeyView
+        get() = functionColumn.backspace
+
+    val `return`: ImageKeyView
+        get() = functionColumn.`return`
+
+    init {
+        orientation = HORIZONTAL
+        layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+
+        contentKeyboard.layoutParams = LayoutParams(0, LayoutParams.MATCH_PARENT, 0.82f)
+        functionColumn.layoutParams = LayoutParams(0, LayoutParams.MATCH_PARENT, 0.18f)
+
+        addView(contentKeyboard)
+        addView(functionColumn)
+    }
+
+    fun onAttach() {
+        contentKeyboard.onAttach()
+    }
+
+    fun onDetach() {
+        contentKeyboard.onDetach()
+        contentKeyboard.keyActionListener = null
+        contentKeyboard.popupActionListener = null
+        functionColumn.onDetach()
+    }
+
+    fun onReturnDrawableUpdate(returnDrawable: Int) {
+        functionColumn.onReturnDrawableUpdate(returnDrawable)
+    }
+
+    fun onPunctuationUpdate(mapping: Map<String, String>) {
+        contentKeyboard.onPunctuationUpdate(mapping)
+    }
+
+    fun onInputMethodUpdate(ime: org.fcitx.fcitx5.android.core.InputMethodEntry) {
+        contentKeyboard.onInputMethodUpdate(ime)
     }
 }
 

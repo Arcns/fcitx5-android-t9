@@ -458,6 +458,16 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         }
     }
 
+    fun onT9DirectCommitRequested(text: String) {
+        postFcitxJob {
+            reset()
+            lifecycleScope.launch {
+                commitText(text)
+            }
+            refreshT9State(inputPanelCached)
+        }
+    }
+
     fun onT9BackspaceRequested() {
         debugT9BackspaceRequestCount += 1
         postFcitxJob {
