@@ -3,6 +3,23 @@
 这份文档只保留“后续窗口最值得先知道的长期事实”。
 目标：减少重复摸索、误判验收和无效试错。
 
+## 0. 当前仓库初始化现状（2026-04-15）
+
+- 当前目标是“零额外初始化”：`git clone` 后按 README 装好 Android SDK/NDK/CMake 即可走默认构建，不再要求手工跑 `git submodule update --init --recursive`。
+- 仓库已去除 submodule 入口：`.gitmodules` 已删除，索引里无 gitlink（非 `160000` 模式文件）。
+- `extra-cmake-modules` 已 vendor 到：
+  [third_party/extra-cmake-modules](/Users/arc/AndroidStudioProjects/fcitx5-android/third_party/extra-cmake-modules)
+- ECM 查找优先本地 vendor，再回退系统路径；入口：
+  [lib/fcitx5/src/main/cpp/cmake/FindECM.cmake](/Users/arc/AndroidStudioProjects/fcitx5-android/lib/fcitx5/src/main/cpp/cmake/FindECM.cmake)
+- gettext 运行时机制保留，但本地默认构建不再依赖 `msgfmt/msgmerge`：
+  [build-logic/convention/src/main/kotlin/FcitxComponentPlugin.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/build-logic/convention/src/main/kotlin/FcitxComponentPlugin.kt)
+  已不再注册 translation-file 构建链路。
+- 当前仅保留并提交 `zh_CN` 的预编译 `.mo`：
+  - [app/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES)
+  - [plugin/rime/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES](/Users/arc/AndroidStudioProjects/fcitx5-android/plugin/rime/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES)
+- 工作区若出现 `others/`（如 `others/Hamster`）通常是本地临时资料，不是构建必需目录；可删除以保持 `git status` 干净。
+- 以上改动已在提交 `c29bb0bd` 落盘；README 依赖说明已同步更新。
+
 ## 1. 先看哪里
 
 ### 1.1 需求与方案
@@ -140,14 +157,22 @@
 
 - [app/src/test/java/org/fcitx/fcitx5/android/input/prediction/PostCommitPredictionTrackerTest.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/test/java/org/fcitx/fcitx5/android/input/prediction/PostCommitPredictionTrackerTest.kt)
 
-## 6. 构建与排障套路
+## 6. 构建、初始化与排障套路
 
-### 6.1 plugin/rime 改动后的安装顺序
+### 6.1 零初始化依赖的自检顺序（本次窗口确认）
+
+- 先验证“本机没有 gettext 工具也能过默认链路”：
+  `GETTEXT_MSGFMT_EXECUTABLE=/__missing__/msgfmt GETTEXT_MSGMERGE_EXECUTABLE=/__missing__/msgmerge ./gradlew --no-daemon :app:generateDataDescriptor --rerun-tasks`
+- 再做整包验证：
+  `./gradlew --no-daemon :app:assembleDebug`
+- 若以上都通过，可视为默认开发流程不依赖本地 gettext 环境。
+
+### 6.2 plugin/rime 改动后的安装顺序
 
 - 常用：
   `./gradlew :app:installDebug :plugin:rime:installDebug :app:installDebugAndroidTest`
 
-### 6.2 instrumentation 稳定性
+### 6.3 instrumentation 稳定性
 
 - 不要并行向同一模拟器发多条 instrumentation。
 - 卡住/状态脏时先：
@@ -155,7 +180,7 @@
   - `adb shell am force-stop org.fcitx.fcitx5.android.debug.test`
   - `adb logcat -c`
 
-### 6.3 KSP 缓存损坏优先清缓存
+### 6.4 KSP 缓存损坏优先清缓存
 
 - 典型报错：`NoSuchFileException ... kspCaches` / `Storage corrupted ... lookups.tab_i`
 - 先清：
@@ -163,7 +188,7 @@
   - `app/build/generated/ksp`
   - `app/build/tmp/kspCaches`
 
-### 6.4 Gradle journal 锁冲突（本次窗口确认）
+### 6.5 Gradle journal 锁冲突（本次窗口确认）
 
 - 症状：
   `Timeout waiting to lock journal cache (/Users/arc/.gradle/caches/journal-1)`
@@ -178,6 +203,10 @@
 
 ## 7. 常用命令
 
+- 零初始化验证（禁用本地 gettext）：
+  `GETTEXT_MSGFMT_EXECUTABLE=/__missing__/msgfmt GETTEXT_MSGMERGE_EXECUTABLE=/__missing__/msgmerge ./gradlew --no-daemon :app:generateDataDescriptor --rerun-tasks`
+- 默认构建验证：
+  `./gradlew --no-daemon :app:assembleDebug`
 - JVM 定向测试：
   `./gradlew :app:testDebugUnitTest --tests org.fcitx.fcitx5.android.input.prediction.PostCommitPredictionTrackerTest`
 - Prediction instrumentation：
@@ -188,4 +217,3 @@
   `./gradlew :app:installDebug :plugin:rime:installDebug :app:installDebugAndroidTest`
 - 清日志：
   `adb logcat -c`
-
