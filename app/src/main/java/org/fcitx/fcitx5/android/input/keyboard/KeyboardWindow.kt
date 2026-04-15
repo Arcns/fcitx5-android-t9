@@ -12,10 +12,12 @@ import android.widget.FrameLayout
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import androidx.transition.Slide
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.core.Action
+import org.fcitx.fcitx5.android.core.FcitxAPI
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.FcitxKeyMapping
@@ -42,6 +44,62 @@ import splitties.views.dsl.core.frameLayout
 import splitties.views.dsl.core.lParams
 import splitties.views.dsl.core.matchParent
 
+private const val KEYBOARD_US_IME = "keyboard-us"
+
+internal fun t9DirectCommitText(
+    schemaId: String,
+    keyboardName: String,
+    action: KeyAction,
+    source: KeyActionListener.Source
+): String? {
+    return when {
+        keyboardName == NumberKeyboard.Name -> numberKeyboardDirectCommitText(action)
+        keyboardName == TextKeyboard.Name &&
+            source == KeyActionListener.Source.Popup -> popupDigitDirectCommitText(action)
+        schemaId == T9Keyboard.SchemaId &&
+            keyboardName == T9Keyboard.Name &&
+            source == KeyActionListener.Source.Popup -> popupSingleCharDirectCommitText(action)
+        else -> null
+    }
+}
+
+private fun numberKeyboardDirectCommitText(action: KeyAction): String? = when (action) {
+    is KeyAction.CommitAction -> action.text
+    is KeyAction.SymAction -> when (action.sym.sym) {
+        0xffaa -> "*"
+        0xffab -> "+"
+        0xffac -> ","
+        0xffad -> "-"
+        0xffae -> "."
+        0xffaf -> "/"
+        0xffb0 -> "0"
+        0xffb1 -> "1"
+        0xffb2 -> "2"
+        0xffb3 -> "3"
+        0xffb4 -> "4"
+        0xffb5 -> "5"
+        0xffb6 -> "6"
+        0xffb7 -> "7"
+        0xffb8 -> "8"
+        0xffb9 -> "9"
+        0xffbd -> "="
+        else -> null
+    }
+    else -> null
+}
+
+private fun popupDigitDirectCommitText(action: KeyAction): String? = when (action) {
+    is KeyAction.CommitAction -> action.text.takeIf { it.length == 1 && it[0].isDigit() }
+    is KeyAction.FcitxKeyAction -> action.act.takeIf { it.length == 1 && it[0].isDigit() }
+    else -> null
+}
+
+private fun popupSingleCharDirectCommitText(action: KeyAction): String? = when (action) {
+    is KeyAction.CommitAction -> action.text.takeIf { it.length == 1 }
+    is KeyAction.FcitxKeyAction -> action.act.takeIf { it.length == 1 }
+    else -> null
+}
+
 class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), EssentialWindow,
     InputBroadcastReceiver {
 
@@ -63,6 +121,12 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
         var debugT9BackspaceInterceptCount: Int = 0
         @Volatile
         var debugLastKeyAction: String = ""
+        @Volatile
+        var debugLastKeyActionSource: String = ""
+        @Volatile
+        var debugLastDirectCommitText: String = ""
+        @Volatile
+        var debugLastDirectCommitContext: String = ""
     }
 
     override val key: EssentialWindow.Key
@@ -100,6 +164,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
     private var punctuationMapping: Map<String, String> = emptyMap()
     private var t9StateJob: Job? = null
     private val t9SessionBridge = T9SessionBridge()
+    private var currentImeUniqueName = ""
     private var rimeAsciiMode = RimeAsciiModeStatus(enabled = false, toggleActionId = null)
     private var rimeLanguageState = RimeLanguageStateMachine.State(
         keyboard = RimeLanguageStateMachine.Keyboard.Text,
@@ -133,6 +198,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
     private val keyActionListener = KeyActionListener { it, source ->
         debugKeyActionCount += 1
         debugLastKeyAction = it.toString()
+        debugLastKeyActionSource = source.name
         if (it is KeyAction.LayoutSwitchAction) {
             when (it.act) {
                 T9Keyboard.RetypeAction -> t9Keyboard?.requestRetype()
@@ -143,16 +209,31 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
                 else -> switchLayout(it.act)
             }
         } else if (it is KeyAction.RimeAsciiToggleAction) {
-            toggleRimeAsciiMode()
-        } else if (
-            isAuthoritativeT9Context() &&
-            it is KeyAction.SymAction &&
-            it.sym.sym == FcitxKeyMapping.FcitxKey_BackSpace
-        ) {
-            debugT9BackspaceInterceptCount += 1
-            service.onT9BackspaceRequested()
+            toggleLanguageMode()
         } else {
-            commonKeyActionListener.listener.onKeyAction(it, source)
+            val directCommitText = t9DirectCommitText(
+                schemaId = currentSchemaId,
+                keyboardName = currentKeyboardName,
+                action = it,
+                source = source
+            )
+            debugLastDirectCommitText = directCommitText.orEmpty()
+            debugLastDirectCommitContext =
+                "schema=$currentSchemaId keyboard=$currentKeyboardName source=$source action=$it"
+            if (directCommitText != null) {
+                service.onT9DirectCommitRequested(directCommitText)
+                return@KeyActionListener
+            }
+            if (
+                isAuthoritativeT9Context() &&
+                it is KeyAction.SymAction &&
+                it.sym.sym == FcitxKeyMapping.FcitxKey_BackSpace
+            ) {
+                debugT9BackspaceInterceptCount += 1
+                service.onT9BackspaceRequested()
+            } else {
+                commonKeyActionListener.listener.onKeyAction(it, source)
+            }
         }
     }
 
@@ -297,11 +378,18 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
         resolveInputMethodKeyboard(currentSchemaId, rimeAsciiMode.enabled)
 
     private fun refreshRimeLanguageKeyLabels() {
-        (keyboards[TextKeyboard.Name] as? TextKeyboard)?.updateRimeLanguageKey(rimeAsciiMode.enabled)
-        (keyboards[T9Keyboard.Name] as? T9Keyboard)?.updateRimeLanguageKey(rimeAsciiMode.enabled)
+        val englishMode = currentImeUniqueName == KEYBOARD_US_IME || rimeAsciiMode.enabled
+        (keyboards[TextKeyboard.Name] as? TextKeyboard)?.updateRimeLanguageKey(englishMode)
+        (keyboards[T9Keyboard.Name] as? T9Keyboard)?.updateRimeLanguageKey(englishMode)
     }
 
     private fun syncRimeLanguageState(ime: InputMethodEntry, actions: Array<Action>) {
+        currentImeUniqueName = ime.uniqueName
+        if (ime.uniqueName == KEYBOARD_US_IME) {
+            rimeAsciiMode = RimeAsciiModeStatus(enabled = false, toggleActionId = null)
+            refreshRimeLanguageKeyLabels()
+            return
+        }
         if (ime.uniqueName != "rime") {
             rimeAsciiMode = RimeAsciiModeStatus(enabled = false, toggleActionId = null)
             rimeLanguageState = RimeLanguageStateMachine.State(
@@ -323,25 +411,62 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
         refreshRimeLanguageKeyLabels()
     }
 
-    private fun toggleRimeAsciiMode() {
+    private fun toggleLanguageMode() {
         val ime = fcitx.runImmediately { inputMethodEntryCached }
-        if (ime.uniqueName != "rime") return
-        val status = RimeAsciiMode.fromStatusArea(fcitx.runImmediately { statusAreaActionsCached })
-        val toggleActionId = status.toggleActionId ?: return
-
-        rimeLanguageState = if (status.enabled) {
-            RimeLanguageStateMachine.onToggleFromEnglish(rimeLanguageState)
-        } else {
-            val keyboard = if (currentSchemaId == T9Keyboard.SchemaId) {
-                RimeLanguageStateMachine.Keyboard.T9
-            } else {
-                RimeLanguageStateMachine.Keyboard.Text
+        when (ime.uniqueName) {
+            "rime" -> {
+                val keyboard = if (currentSchemaId == T9Keyboard.SchemaId) {
+                    RimeLanguageStateMachine.Keyboard.T9
+                } else {
+                    RimeLanguageStateMachine.Keyboard.Text
+                }
+                rimeLanguageState =
+                    RimeLanguageStateMachine.onToggleFromChinese(rimeLanguageState.copy(keyboard = keyboard))
+                service.lifecycleScope.launch {
+                    fcitx.runOnReady {
+                        ensureImeEnabled(KEYBOARD_US_IME)
+                        activateIme(KEYBOARD_US_IME)
+                    }
+                }
             }
-            RimeLanguageStateMachine.onToggleFromChinese(rimeLanguageState.copy(keyboard = keyboard))
+            KEYBOARD_US_IME -> {
+                rimeLanguageState = RimeLanguageStateMachine.onToggleFromEnglish(rimeLanguageState)
+                val targetUniqueName = when (rimeLanguageState.returnTarget) {
+                    RimeLanguageStateMachine.ReturnTarget.TextChinese -> RimeInputMethodEntries.Rime
+                    RimeLanguageStateMachine.ReturnTarget.T9Chinese -> RimeInputMethodEntries.RimeT9
+                }
+                service.lifecycleScope.launch {
+                    fcitx.runOnReady {
+                        ensureImeEnabled(RimeInputMethodEntries.Rime)
+                        RimeInputMethodSwitcher.activateSelection(this, targetUniqueName)
+                        ensureRimeChineseMode()
+                    }
+                }
+            }
         }
+    }
 
-        service.lifecycleScope.launch {
-            fcitx.runOnReady { activateAction(toggleActionId) }
+    private suspend fun FcitxAPI.ensureImeEnabled(uniqueName: String) {
+        val enabledIme = enabledIme().map(InputMethodEntry::uniqueName)
+        if (enabledIme.contains(uniqueName)) {
+            return
+        }
+        setEnabledIme((enabledIme + uniqueName).toTypedArray())
+    }
+
+    private suspend fun FcitxAPI.ensureRimeChineseMode() {
+        repeat(50) {
+            if (currentIme().uniqueName != RimeInputMethodEntries.Rime) {
+                delay(100)
+                return@repeat
+            }
+            val status = RimeAsciiMode.fromStatusArea(statusArea())
+            if (!status.enabled) {
+                return
+            }
+            val toggleActionId = status.toggleActionId ?: return
+            activateAction(toggleActionId)
+            delay(100)
         }
     }
 

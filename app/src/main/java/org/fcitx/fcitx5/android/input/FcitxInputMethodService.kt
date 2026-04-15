@@ -29,6 +29,7 @@ import android.view.inputmethod.CursorAnchorInfo
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InlineSuggestionsRequest
 import android.view.inputmethod.InlineSuggestionsResponse
+import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodSubtype
 import android.widget.FrameLayout
 import android.widget.inline.InlinePresentationSpec
@@ -45,6 +46,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.consumeEach
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -70,6 +72,9 @@ import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.cursor.CursorRange
 import org.fcitx.fcitx5.android.input.cursor.CursorTracker
+import org.fcitx.fcitx5.android.input.prediction.PostCommitPredictionPhase
+import org.fcitx.fcitx5.android.input.prediction.PostCommitPredictionState
+import org.fcitx.fcitx5.android.input.prediction.PostCommitPredictionTracker
 import org.fcitx.fcitx5.android.input.t9.T9Coordinator
 import org.fcitx.fcitx5.android.input.t9.T9SessionCommand
 import org.fcitx.fcitx5.android.input.t9.executeT9SessionCommand
@@ -134,6 +139,9 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     private val _t9UiState = MutableStateFlow(T9UiState.Empty)
     private val _t9PreeditState = MutableStateFlow<FcitxEvent.InputPanelEvent.Data?>(null)
     private val _t9ModeActive = MutableStateFlow(false)
+    private val postCommitPredictionTracker = PostCommitPredictionTracker()
+    private val _postCommitPredictionState = MutableStateFlow(postCommitPredictionTracker.state)
+    private var pendingPredictionClearJob: Job? = null
     private var latestPagedCandidates = FcitxEvent.PagedCandidateEvent.Data.Empty
     private var latestInputPanelForT9 = FcitxEvent.InputPanelEvent.Data()
 
@@ -151,8 +159,14 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     val t9ModeActive: StateFlow<Boolean>
         get() = _t9ModeActive.asStateFlow()
 
+    val postCommitPredictionState: StateFlow<PostCommitPredictionState>
+        get() = _postCommitPredictionState.asStateFlow()
+
     val isT9ModeActive: Boolean
         get() = _t9ModeActive.value
+
+    private val isPostCommitPredictionPendingOrActive: Boolean
+        get() = _postCommitPredictionState.value.phase != PostCommitPredictionPhase.Idle
 
     private var cursorUpdateIndex: Int = 0
 
@@ -235,6 +249,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onCreate() {
+        debugLatestInstance = this
         fcitx = FcitxDaemon.connect(javaClass.name)
         lifecycleScope.launch {
             jobs.consumeEach { it.join() }
@@ -264,9 +279,11 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     private fun handleFcitxEvent(event: FcitxEvent<*>) {
         when (event) {
             is FcitxEvent.CommitStringEvent -> {
+                armPostCommitPrediction(event.data.text)
                 commitText(event.data.text, event.data.cursor)
             }
             is FcitxEvent.KeyEvent -> event.data.let event@{
+                resetPostCommitPrediction()
                 if (it.states.virtual) {
                     // KeyEvent from virtual keyboard
                     when (it.sym.sym) {
@@ -339,6 +356,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
                 updateComposingText(event.data)
             }
             is FcitxEvent.InputPanelEvent -> {
+                syncPostCommitPredictionFromInputPanel(event.data)
                 latestInputPanelForT9 = event.data
                 fcitx.runIfReady {
                     refreshT9State(event.data)
@@ -349,6 +367,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
                 if (event is FcitxEvent.PagedCandidateEvent) {
                     latestPagedCandidates = event.data
                 }
+                syncPostCommitPredictionFromCandidates(event)
                 fcitx.runIfReady {
                     refreshT9State(latestInputPanelForT9)
                 }
@@ -358,6 +377,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
                 handleDeleteSurrounding(before, after)
             }
             is FcitxEvent.IMChangeEvent -> {
+                resetPostCommitPrediction()
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     val im = event.data.uniqueName
                     val subtype = SubtypeManager.subtypeOf(im) ?: return
@@ -383,6 +403,85 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             }
             else -> {}
         }
+    }
+
+    private fun armPostCommitPrediction(committedText: String) {
+        cancelPendingPredictionClear()
+        val schemaId = fcitx.runImmediately {
+            val ime = currentIme()
+            if (ime.uniqueName != "rime") {
+                null
+            } else {
+                currentSchema()
+            }
+        }
+        updatePostCommitPredictionState {
+            onCommit(schemaId.orEmpty(), committedText)
+        }
+    }
+
+    private fun syncPostCommitPredictionFromInputPanel(data: FcitxEvent.InputPanelEvent.Data) {
+        val preedit = data.preedit.toString()
+        if (preedit.isNotEmpty()) {
+            cancelPendingPredictionClear()
+        }
+        updatePostCommitPredictionState {
+            onInputPanelPreeditChanged(preedit)
+        }
+    }
+
+    private fun syncPostCommitPredictionFromCandidates(event: FcitxEvent<*>) {
+        val hasCandidates = when (event) {
+            is FcitxEvent.CandidateListEvent -> event.data.candidates.isNotEmpty()
+            is FcitxEvent.PagedCandidateEvent -> event.data.candidates.isNotEmpty()
+            else -> return
+        }
+        if (hasCandidates) {
+            cancelPendingPredictionClear()
+            updatePostCommitPredictionState {
+                onCandidateVisibilityChanged(true)
+            }
+            return
+        }
+        if (_postCommitPredictionState.value.phase == PostCommitPredictionPhase.Pending) {
+            schedulePendingPredictionClear()
+            return
+        }
+        updatePostCommitPredictionState {
+            onCandidateVisibilityChanged(false)
+        }
+    }
+
+    private fun schedulePendingPredictionClear() {
+        pendingPredictionClearJob?.cancel()
+        pendingPredictionClearJob = lifecycleScope.launch {
+            delay(PENDING_PREDICTION_CLEAR_DELAY_MS)
+            if (_postCommitPredictionState.value.phase == PostCommitPredictionPhase.Pending) {
+                updatePostCommitPredictionState {
+                    onCandidateVisibilityChanged(false)
+                }
+            }
+        }
+    }
+
+    private fun cancelPendingPredictionClear() {
+        pendingPredictionClearJob?.cancel()
+        pendingPredictionClearJob = null
+    }
+
+    private fun resetPostCommitPrediction() {
+        if (!isPostCommitPredictionPendingOrActive) return
+        cancelPendingPredictionClear()
+        updatePostCommitPredictionState {
+            reset()
+        }
+    }
+
+    private fun updatePostCommitPredictionState(
+        update: PostCommitPredictionTracker.() -> Unit
+    ) {
+        postCommitPredictionTracker.update()
+        _postCommitPredictionState.value = postCommitPredictionTracker.state
     }
 
     private suspend fun FcitxAPI.refreshT9State(inputPanel: FcitxEvent.InputPanelEvent.Data) {
@@ -456,10 +555,14 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     fun onT9DirectCommitRequested(text: String) {
+        resetPostCommitPrediction()
+        val fallbackConnection = currentInputConnection
         postFcitxJob {
             reset()
             lifecycleScope.launch {
-                commitText(text)
+                (currentInputConnection ?: fallbackConnection)?.let {
+                    commitTextToConnection(it, text)
+                }
             }
             refreshT9State(inputPanelCached)
         }
@@ -467,6 +570,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     fun onT9BackspaceRequested() {
         debugT9BackspaceRequestCount += 1
+        resetPostCommitPrediction()
         postFcitxJob {
             refreshT9State(inputPanelCached)
             val command = t9Coordinator.onBackspace()
@@ -480,6 +584,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     fun onT9RetypeRequested() {
+        resetPostCommitPrediction()
         postFcitxJob {
             t9Coordinator.onRetype()?.let {
                 _t9UiState.value = t9Coordinator.state
@@ -515,6 +620,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     private fun handleBackspaceKey() {
+        resetPostCommitPrediction()
         val lastSelection = selection.latest
         if (lastSelection.isNotEmpty()) {
             selection.predict(lastSelection.start)
@@ -595,6 +701,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     private fun handleReturnKey() {
+        resetPostCommitPrediction()
         currentInputEditorInfo.run {
             if (inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_NULL ||
                 imeOptions.hasFlag(EditorInfo.IME_FLAG_NO_ENTER_ACTION)
@@ -615,6 +722,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     private fun handleArrowKey(keyCode: Int) {
+        resetPostCommitPrediction()
         if (currentInputEditorInfo.inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_NULL) {
             sendDownUpKeyEvents(keyCode)
             return
@@ -631,6 +739,14 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     fun commitText(text: String, cursor: Int = -1) {
         val ic = currentInputConnection ?: return
+        commitTextToConnection(ic, text, cursor)
+    }
+
+    private fun commitTextToConnection(
+        ic: InputConnection,
+        text: String,
+        cursor: Int = -1
+    ) {
         // when composing text equals commit content, finish composing text as-is
         if (composing.isNotEmpty() && composingText.toString() == text) {
             val c = if (cursor == -1) text.length else cursor
@@ -695,6 +811,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     fun deleteSelection() {
+        resetPostCommitPrediction()
         val lastSelection = selection.latest
         if (lastSelection.isEmpty()) return
         selection.predict(lastSelection.start)
@@ -723,6 +840,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     fun applySelectionOffset(offsetStart: Int, offsetEnd: Int = 0) {
+        resetPostCommitPrediction()
         val lastSelection = selection.latest
         currentInputConnection?.also {
             val start = max(lastSelection.start + offsetStart, 0)
@@ -734,6 +852,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     fun cancelSelection() {
+        resetPostCommitPrediction()
         val lastSelection = selection.latest
         if (lastSelection.isEmpty()) return
         val end = lastSelection.end
@@ -937,6 +1056,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
+        resetPostCommitPrediction()
         // update selection as soon as possible
         // sometimes when restarting input, onUpdateSelection happens before onStartInput, and
         // initialSel{Start,End} is outdated. but it's the client app's responsibility to send
@@ -1074,6 +1194,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         if (selection.consume(newSelStart, newSelEnd)) {
             return // do nothing if prediction matches
         } else {
+            resetPostCommitPrediction()
             // cursor update can't match any prediction: it's treated as a user input
             selection.resetTo(newSelStart, newSelEnd)
         }
@@ -1179,6 +1300,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
      * Also updates internal composing state of [FcitxInputMethodService].
      */
     fun finishComposing() {
+        resetPostCommitPrediction()
         val ic = currentInputConnection ?: return
         if (composing.isEmpty()) return
         composing.clear()
@@ -1291,6 +1413,9 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         }
         prefs.candidates.unregisterOnChangeListener(recreateCandidatesViewListener)
         ThemeManager.removeOnChangedListener(onThemeChangeListener)
+        if (debugLatestInstance === this) {
+            debugLatestInstance = null
+        }
         super.onDestroy()
         // Fcitx might be used in super.onDestroy()
         FcitxDaemon.disconnect(javaClass.name)
@@ -1320,6 +1445,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     @Suppress("ConstPropertyName")
     companion object {
         const val DeleteSurroundingFlag = "org.fcitx.fcitx5.android.DELETE_SURROUNDING"
+        private const val PENDING_PREDICTION_CLEAR_DELAY_MS = 180L
         private val cursorCenteredPairSymbols = setOf(
             "()",
             "[]",
@@ -1335,5 +1461,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         )
         @Volatile
         var debugT9BackspaceRequestCount: Int = 0
+        @Volatile
+        var debugLatestInstance: FcitxInputMethodService? = null
     }
 }

@@ -6,6 +6,7 @@ package org.fcitx.fcitx5.android
 
 import android.app.Activity
 import android.content.Intent
+import android.os.ParcelFileDescriptor
 import android.graphics.Rect
 import android.os.SystemClock
 import android.text.Spanned
@@ -57,6 +58,7 @@ class RimeIceStage3UiAcceptanceTest {
 
     companion object {
         private const val UI_WAIT_TIMEOUT_MS = 15_000L
+        private const val SERVICE_WAIT_TIMEOUT_MS = 30_000L
         private const val FCITX_DEBUG_IME_ID =
             "org.fcitx.fcitx5.android.debug/org.fcitx.fcitx5.android.input.FcitxInputMethodService"
         private const val TOP_PREEDIT_TAG = "fcitx-preedit-top"
@@ -262,6 +264,127 @@ class RimeIceStage3UiAcceptanceTest {
             }
 
             waitForHostText(editText, "2")
+            waitForClearedT9Composition(service)
+        } finally {
+            finishActivity(activity)
+        }
+    }
+
+    @Test
+    fun switchingToNumberKeyboardCommitsDigitsDirectly() = runBlocking {
+        val activity = prepareVisibleT9Ime()
+        try {
+            val service = waitForRunningFcitxService()
+            val editText = activity.findViewById<EditText>(R.id.clipboard_edit_text)
+
+            tapVisibleT9TextKey("123")
+            waitForKeyboardLayout(service, "Number")
+            tapVisibleKeyboardTextKey("1")
+
+            waitForHostText(editText, "1")
+            waitForClearedT9Composition(service)
+        } finally {
+            finishActivity(activity)
+        }
+    }
+
+    @Test
+    fun switchingToEnglishAndChoosingPopupDigitCommitsDigitDirectly() = runBlocking {
+        val activity = prepareVisibleT9Ime()
+        try {
+            val service = waitForRunningFcitxService()
+            val editText = activity.findViewById<EditText>(R.id.clipboard_edit_text)
+            KeyboardWindow.debugLastKeyAction = ""
+            KeyboardWindow.debugLastKeyActionSource = ""
+            KeyboardWindow.debugLastDirectCommitText = ""
+            KeyboardWindow.debugLastDirectCommitContext = ""
+
+            tapCurrentKeyboardViewById(service, R.id.button_lang)
+            waitForKeyboardLayout(service, "Text")
+            waitForCurrentIme(service, "keyboard-us")
+            selectVisibleKeyboardPopupText("1", "Q", "q")
+            waitForKeyboardDispatch()
+
+            waitForHostText(editText, "1")
+            waitForClearedT9Composition(service)
+        } finally {
+            finishActivity(activity)
+        }
+    }
+
+    @Test
+    fun t9DirectCommitRegressionFlowCoversNumberEnglishAndPopupLetter() = runBlocking {
+        val activity = prepareVisibleT9Ime()
+        try {
+            val service = waitForRunningFcitxService(activity)
+            val editText = activity.findViewById<EditText>(R.id.clipboard_edit_text)
+
+            clearHostText(editText)
+            tapVisibleT9TextKey("123")
+            waitForKeyboardLayout(service, "Number")
+            tapVisibleKeyboardTextKey("1")
+            waitForHostText(editText, "1")
+            waitForClearedT9Composition(service)
+
+            clearHostText(editText)
+            tapVisibleKeyboardTextKey("返回")
+            waitForKeyboardLayout(service, "T9")
+            tapCurrentKeyboardViewById(service, R.id.button_lang)
+            waitForKeyboardLayout(service, "Text")
+            waitForCurrentIme(service, "keyboard-us")
+            selectVisibleKeyboardPopupText("1", "Q", "q")
+            waitForKeyboardDispatch()
+            waitForHostText(editText, "1")
+            waitForClearedT9Composition(service)
+
+            clearHostText(editText)
+            tapCurrentKeyboardViewById(service, R.id.button_lang)
+            waitForCurrentIme(service, "rime")
+            waitForCurrentSchema(service, "t9")
+            waitForKeyboardLayout(service, "T9")
+            selectVisibleT9PopupText("a", "2")
+            waitForKeyboardDispatch()
+            waitForHostText(editText, "a")
+            waitForClearedT9Composition(service)
+        } finally {
+            finishActivity(activity)
+        }
+    }
+
+    @Test
+    fun languageKeySwitchesBetweenT9RimeAndKeyboardUs() = runBlocking {
+        val activity = prepareVisibleT9Ime()
+        try {
+            val service = waitForRunningFcitxService()
+
+            tapCurrentKeyboardViewById(service, R.id.button_lang)
+            waitForKeyboardLayout(service, "Text")
+            waitForCurrentIme(service, "keyboard-us")
+
+            tapCurrentKeyboardViewById(service, R.id.button_lang)
+            waitForCurrentIme(service, "rime")
+            waitForCurrentSchema(service, "t9")
+            waitForKeyboardLayout(service, "T9")
+        } finally {
+            finishActivity(activity)
+        }
+    }
+
+    @Test
+    fun longPressingT9DigitAndChoosingLetterCommitsLetterDirectly() = runBlocking {
+        val activity = prepareVisibleT9Ime()
+        try {
+            val service = waitForRunningFcitxService(activity)
+            val editText = activity.findViewById<EditText>(R.id.clipboard_edit_text)
+            KeyboardWindow.debugLastKeyAction = ""
+            KeyboardWindow.debugLastKeyActionSource = ""
+            KeyboardWindow.debugLastDirectCommitText = ""
+            KeyboardWindow.debugLastDirectCommitContext = ""
+
+            selectVisibleT9PopupText("a", "2")
+            waitForKeyboardDispatch()
+
+            waitForHostText(editText, "a")
             waitForClearedT9Composition(service)
         } finally {
             finishActivity(activity)
@@ -1360,9 +1483,19 @@ class RimeIceStage3UiAcceptanceTest {
     }
 
     private suspend fun waitForRunningFcitxService(activity: Activity? = null): FcitxInputMethodService {
-        val deadline = SystemClock.uptimeMillis() + UI_WAIT_TIMEOUT_MS
+        val deadline = SystemClock.uptimeMillis() + SERVICE_WAIT_TIMEOUT_MS
+        var lastCurrentIme = ""
+        var lastEnabledIme = ""
         while (SystemClock.uptimeMillis() < deadline) {
-            activity?.let(::requestImeFromHostEditor)
+            activity?.let {
+                requestImeFromHostEditor(it)
+                lastCurrentIme = runShellCommand("settings get secure default_input_method").trim()
+                if (lastCurrentIme != FCITX_DEBUG_IME_ID) {
+                    switchSystemImeToFcitx()
+                    lastCurrentIme = runShellCommand("settings get secure default_input_method").trim()
+                }
+                lastEnabledIme = runShellCommand("settings get secure enabled_input_methods").trim()
+            }
             findRunningFcitxService()?.let {
                 val ready = runCatching { serviceFcitx(it).runImmediately { isReady } }.getOrDefault(false)
                 if (!ready) {
@@ -1377,8 +1510,39 @@ class RimeIceStage3UiAcceptanceTest {
             }
             delay(100)
         }
-        fail("Timed out waiting for running FcitxInputMethodService")
+        fail(
+            "Timed out waiting for running FcitxInputMethodService; " +
+                "currentIme=$lastCurrentIme enabledIme=$lastEnabledIme activityProvided=${activity != null}"
+        )
         throw AssertionError("unreachable")
+    }
+
+    private suspend fun waitForCurrentIme(
+        service: FcitxInputMethodService,
+        expectedUniqueName: String
+    ) {
+        repeat(50) {
+            val currentIme = withServiceFcitx(service) { currentIme().uniqueName }
+            if (currentIme == expectedUniqueName) {
+                return
+            }
+            delay(100)
+        }
+        fail("Timed out waiting for current IME '$expectedUniqueName'")
+    }
+
+    private suspend fun waitForCurrentSchema(
+        service: FcitxInputMethodService,
+        expectedSchemaId: String
+    ) {
+        repeat(50) {
+            val schemaId = withServiceFcitx(service) { currentSchema() }
+            if (schemaId == expectedSchemaId) {
+                return
+            }
+            delay(100)
+        }
+        fail("Timed out waiting for current schema '$expectedSchemaId'")
     }
 
     private suspend fun configureServiceForT9(service: FcitxInputMethodService) {
@@ -1685,6 +1849,7 @@ class RimeIceStage3UiAcceptanceTest {
     }
 
     private fun findRunningFcitxService(): FcitxInputMethodService? {
+        FcitxInputMethodService.debugLatestInstance?.let { return it }
         val activityThreadClass = Class.forName("android.app.ActivityThread")
         val currentActivityThread = activityThreadClass
             .getDeclaredMethod("currentActivityThread")
@@ -1703,9 +1868,49 @@ class RimeIceStage3UiAcceptanceTest {
         delay(150)
     }
 
+    private suspend fun tapVisibleT9TextKey(label: String) {
+        val view = waitForVisibleT9TextKey(label)
+        tapView(view)
+        delay(150)
+    }
+
     private suspend fun tapVisibleT9Retype() {
         val view = waitForVisibleT9TextKey("重输")
         tapView(view)
+        delay(150)
+    }
+
+    private suspend fun tapVisibleKeyboardTextKey(label: String) {
+        val view = waitForVisibleKeyboardTextKey(label)
+        tapView(view)
+        delay(150)
+    }
+
+    private suspend fun longPressVisibleKeyboardTextKey(vararg labels: String) {
+        val view = waitForVisibleKeyboardTextKey(*labels)
+        longPressView(view)
+        delay(150)
+    }
+
+    private suspend fun selectVisibleKeyboardPopupText(
+        popupLabel: String,
+        vararg triggerLabels: String
+    ) {
+        val triggerView = waitForVisibleKeyboardTextKey(*triggerLabels)
+        longPressAndReleaseViewForPopupLabel(triggerView, popupLabel)
+    }
+
+    private suspend fun selectVisibleT9PopupText(
+        popupLabel: String,
+        triggerLabel: String
+    ) {
+        val triggerView = waitForVisibleT9TextKey(triggerLabel)
+        longPressAndReleaseViewForPopupLabel(triggerView, popupLabel)
+    }
+
+    private suspend fun tapVisiblePopupText(label: String) {
+        val view = waitForVisiblePopupText(label)
+        tapViewOnScreen(view)
         delay(150)
     }
 
@@ -1733,6 +1938,50 @@ class RimeIceStage3UiAcceptanceTest {
         }
         fail("Timed out waiting for visible T9 digit key $label; $lastDebug")
         throw AssertionError("unreachable")
+    }
+
+    private suspend fun waitForVisibleKeyboardTextKey(label: String): View {
+        return waitForVisibleKeyboardTextKey(*arrayOf(label))
+    }
+
+    private suspend fun waitForVisibleKeyboardTextKey(vararg labels: String): View {
+        var lastDebug = ""
+        repeat(50) {
+            findRunningFcitxService()?.let { service ->
+                lastDebug = debugKeyboardState(service)
+                extractCurrentKeyboardView(service)
+                    ?.let { keyboard ->
+                        labels.firstNotNullOfOrNull { label -> findVisibleTextKey(keyboard, label) }?.let { return it }
+                    }
+            }
+            delay(100)
+        }
+        fail("Timed out waiting for visible keyboard key ${labels.toList()}; $lastDebug")
+        throw AssertionError("unreachable")
+    }
+
+    private suspend fun waitForVisiblePopupText(label: String): View {
+        repeat(50) {
+            findRunningFcitxService()?.let { service ->
+                extractPopupRoot(service)
+                    ?.let { popupRoot ->
+                        findVisiblePopupText(popupRoot, label)?.let { return it }
+                    }
+            }
+            delay(100)
+        }
+        fail("Timed out waiting for visible popup text $label")
+        throw AssertionError("unreachable")
+    }
+
+    private suspend fun waitForKeyboardDispatch() {
+        repeat(20) {
+            if (KeyboardWindow.debugLastKeyAction.isNotBlank()) {
+                return
+            }
+            delay(50)
+        }
+        fail("Timed out waiting for keyboard dispatch")
     }
 
     private suspend fun waitForVisibleBackspaceButton(): View {
@@ -1941,6 +2190,35 @@ class RimeIceStage3UiAcceptanceTest {
         return keyboards[T9Keyboard.Name] as? T9Keyboard
     }
 
+    private fun extractCurrentKeyboardView(service: FcitxInputMethodService): View? {
+        val inputView = extractInputView(service) as? InputView ?: return null
+        val keyboardWindow = extractKeyboardWindow(inputView) ?: return null
+        val currentKeyboardName = KeyboardWindow::class.java
+            .getDeclaredField("currentKeyboardName")
+            .apply { isAccessible = true }
+            .get(keyboardWindow) as? String ?: return null
+        @Suppress("UNCHECKED_CAST")
+        val keyboards = KeyboardWindow::class.java
+            .getDeclaredMethod("getKeyboards")
+            .apply { isAccessible = true }
+            .invoke(keyboardWindow) as? Map<String, View> ?: return null
+        return keyboards[currentKeyboardName]
+    }
+
+    private fun extractPopupRoot(service: FcitxInputMethodService): View? {
+        val inputView = extractInputView(service) as? InputView ?: return null
+        val field = InputView::class.java.getDeclaredField("popup").apply {
+            isAccessible = true
+        }
+        val popupComponent = field.get(inputView)
+        val rootGetter = popupComponent.javaClass.methods.firstOrNull {
+            it.name == "getRoot" && it.parameterCount == 0
+        } ?: popupComponent.javaClass.getDeclaredMethod("getRoot").apply {
+            isAccessible = true
+        }
+        return rootGetter.invoke(popupComponent) as? View
+    }
+
     private fun extractSideRailUi(service: FcitxInputMethodService): RecyclerView? {
         val keyboard = extractT9Keyboard(service) ?: return null
         val field = T9Keyboard::class.java.getDeclaredField("railUi").apply {
@@ -1962,6 +2240,19 @@ class RimeIceStage3UiAcceptanceTest {
         return "currentKeyboardName=$currentKeyboardName mainKeyboardPresent=${mainKeyboard != null} mainKeyboardShown=${mainKeyboard?.isShown} labels=$labels"
     }
 
+    private fun debugKeyboardState(service: FcitxInputMethodService): String {
+        val inputView = extractInputView(service) as? InputView ?: return "inputView=null"
+        val keyboardWindow = extractKeyboardWindow(inputView) ?: return "keyboardWindow=null"
+        val currentKeyboardName = KeyboardWindow::class.java
+            .getDeclaredField("currentKeyboardName")
+            .apply { isAccessible = true }
+            .get(keyboardWindow) as? String
+        val currentKeyboard = extractCurrentKeyboardView(service)
+        val labels = linkedSetOf<String>()
+        currentKeyboard?.let { collectTextLabels(it, labels) }
+        return "currentKeyboardName=$currentKeyboardName currentKeyboardPresent=${currentKeyboard != null} labels=$labels"
+    }
+
     private suspend fun waitForT9KeyboardLayout(service: FcitxInputMethodService) {
         repeat(50) {
             ensureT9KeyboardLayout(service)
@@ -1979,10 +2270,51 @@ class RimeIceStage3UiAcceptanceTest {
         fail("Timed out waiting for T9 keyboard layout")
     }
 
-    private fun switchSystemImeToFcitx() {
+    private suspend fun waitForKeyboardLayout(service: FcitxInputMethodService, expectedName: String) {
+        repeat(50) {
+            val inputView = extractInputView(service) as? InputView
+            val keyboardWindow = inputView?.let(::extractKeyboardWindow)
+            val currentKeyboardName = keyboardWindow?.let {
+                KeyboardWindow::class.java
+                    .getDeclaredField("currentKeyboardName")
+                    .apply { isAccessible = true }
+                    .get(it) as? String
+            }
+            if (currentKeyboardName == expectedName) return
+            delay(100)
+        }
+        fail("Timed out waiting for keyboard layout $expectedName")
+    }
+
+    private suspend fun switchSystemImeToFcitx() {
+        var lastEnableOutput = ""
+        var lastSetOutput = ""
+        repeat(50) {
+            lastEnableOutput = runShellCommand("ime enable $FCITX_DEBUG_IME_ID").trim()
+            lastSetOutput = runShellCommand("ime set $FCITX_DEBUG_IME_ID").trim()
+            val currentIme = runShellCommand("settings get secure default_input_method").trim()
+            if (currentIme == FCITX_DEBUG_IME_ID) {
+                return
+            }
+            delay(100)
+        }
+        val currentIme = runShellCommand("settings get secure default_input_method").trim()
+        val enabledIme = runShellCommand("settings get secure enabled_input_methods").trim()
+        val listedIme = runShellCommand("ime list -s").trim()
+        fail(
+            "Timed out switching system IME to Fcitx; " +
+                "currentIme=$currentIme enabledIme=$enabledIme listedIme=$listedIme " +
+                "enableOutput=$lastEnableOutput setOutput=$lastSetOutput"
+        )
+    }
+
+    private fun runShellCommand(command: String): String {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.uiAutomation.executeShellCommand("ime enable $FCITX_DEBUG_IME_ID").close()
-        instrumentation.uiAutomation.executeShellCommand("ime set $FCITX_DEBUG_IME_ID").close()
+        return ParcelFileDescriptor.AutoCloseInputStream(
+            instrumentation.uiAutomation.executeShellCommand(command)
+        ).bufferedReader().use { reader ->
+            reader.readText()
+        }
     }
 
     private fun launchClipboardEditActivity(): Activity {
@@ -2050,6 +2382,69 @@ class RimeIceStage3UiAcceptanceTest {
         }
     }
 
+    private fun longPressView(view: View) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            view.performLongClick()
+        }
+    }
+
+    private suspend fun longPressAndReleaseViewForPopupLabel(triggerView: View, popupLabel: String) {
+        val gesture = pressAndHoldView(triggerView)
+        waitForVisiblePopupText(popupLabel)
+        releaseHeldView(gesture)
+        delay(150)
+    }
+
+    private data class HeldViewGesture(
+        val view: View,
+        val downTime: Long
+    )
+
+    private fun pressAndHoldView(view: View): HeldViewGesture {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val downTime = SystemClock.uptimeMillis()
+        val downEvent = readOnMain {
+            MotionEvent.obtain(
+                downTime,
+                downTime,
+                MotionEvent.ACTION_DOWN,
+                view.width / 2f,
+                view.height / 2f,
+                0
+            )
+        }
+        instrumentation.runOnMainSync {
+            view.dispatchTouchEvent(downEvent)
+        }
+        downEvent.recycle()
+        Thread.sleep(650)
+        return HeldViewGesture(view, downTime)
+    }
+
+    private fun releaseHeldView(gesture: HeldViewGesture) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val upEvent = readOnMain {
+            MotionEvent.obtain(
+                gesture.downTime,
+                SystemClock.uptimeMillis(),
+                MotionEvent.ACTION_UP,
+                gesture.view.width / 2f,
+                gesture.view.height / 2f,
+                0
+            )
+        }
+        instrumentation.runOnMainSync {
+            gesture.view.dispatchTouchEvent(upEvent)
+        }
+        upEvent.recycle()
+    }
+
+    private fun popupSelectionTargetView(view: View): View {
+        val parent = view.parent as? View ?: return view
+        return if (parent.width >= view.width && parent.height >= view.height) parent else view
+    }
+
     private fun clickView(view: View) {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             view.performClick()
@@ -2076,6 +2471,15 @@ class RimeIceStage3UiAcceptanceTest {
         } catch (_: IllegalStateException) {
             tapView(view)
         }
+    }
+
+    private fun tapCurrentKeyboardViewById(service: FcitxInputMethodService, viewId: Int) {
+        val target = readOnMain {
+            extractCurrentKeyboardView(service)
+                ?.findViewById<View>(viewId)
+                ?.takeIf(::hasUsableBounds)
+        } ?: throw AssertionError("Current keyboard view id=$viewId is not visible")
+        tapViewOnScreen(target)
     }
 
     private fun tapUiObjectByText(text: String): Boolean {
@@ -2125,6 +2529,22 @@ class RimeIceStage3UiAcceptanceTest {
         if (view is ViewGroup) {
             for (index in 0 until view.childCount) {
                 findVisibleTextKey(view.getChildAt(index), label)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun findVisiblePopupText(view: View, label: String): View? {
+        if (view is TextView &&
+            view.isShown &&
+            hasUsableBounds(view) &&
+            view.text.toString() == label
+        ) {
+            return view
+        }
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) {
+                findVisiblePopupText(view.getChildAt(index), label)?.let { return it }
             }
         }
         return null
@@ -2232,7 +2652,10 @@ class RimeIceStage3UiAcceptanceTest {
         }
         fail(
             "Timed out waiting for host text; " +
-                "last=$last lastPreedit=$lastPreedit lastCandidates=$lastCandidates lastRailItems=$lastRailItems"
+                "last=$last lastPreedit=$lastPreedit lastCandidates=$lastCandidates lastRailItems=$lastRailItems " +
+                "lastKeyAction=${KeyboardWindow.debugLastKeyAction} lastKeySource=${KeyboardWindow.debugLastKeyActionSource} " +
+                "lastDirectCommitText=${KeyboardWindow.debugLastDirectCommitText} " +
+                "lastDirectCommitContext=${KeyboardWindow.debugLastDirectCommitContext}"
         )
         throw AssertionError("unreachable")
     }

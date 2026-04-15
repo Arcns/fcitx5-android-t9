@@ -16,6 +16,10 @@ import android.widget.ImageView
 import androidx.annotation.Keep
 import androidx.annotation.RequiresApi
 import androidx.core.view.updateLayoutParams
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.FcitxEvent
@@ -108,6 +112,7 @@ class InputView(
     private val symbolPicker = symbolPicker()
     private val emojiPicker = emojiPicker()
     private val emoticonPicker = emoticonPicker()
+    private var predictionStateJob: Job? = null
 
     private fun setupScope() {
         scope += this@InputView.wrapToUniqueComponent()
@@ -202,6 +207,11 @@ class InputView(
         windowManager.attachWindow(KeyboardWindow)
 
         broadcaster.onImeUpdate(fcitx.runImmediately { inputMethodEntryCached })
+        predictionStateJob = service.lifecycleScope.launch {
+            service.postCommitPredictionState.collectLatest {
+                broadcaster.onPostCommitPredictionStateUpdate(it)
+            }
+        }
 
         customBackground.imageDrawable = theme.backgroundDrawable(keyBorder)
 
@@ -366,6 +376,7 @@ class InputView(
     }
 
     override fun onDetachedFromWindow() {
+        predictionStateJob?.cancel()
         keyboardPrefs.unregisterOnChangeListener(onKeyboardSizeChangeListener)
         // clear DynamicScope, implies that InputView should not be attached again after detached.
         scope.clear()

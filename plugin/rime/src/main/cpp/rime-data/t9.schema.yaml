@@ -32,6 +32,7 @@ schema:
 engine:
   processors:
     - lua_processor@*fcitx5_t9_processor
+    - predictor
     - ascii_composer
     - recognizer
     - key_binder
@@ -47,6 +48,7 @@ engine:
     - punct_segmentor
     - fallback_segmentor
   translators:
+    - predict_translator
     - punct_translator
     - lua_translator@*t9_single_digit_candidates
     - lua_translator@*t9_literal_digit_tail_candidates
@@ -77,6 +79,11 @@ translator:
   spelling_hints: 100
   comment_format: []
   # dictionary_exclude: [肏屄, 鸡巴]  # 如有屏蔽 NSFW 词汇需求 librime >= 1.14.0 等价于从 .dict.yaml 中删除对应词条，但不影响组句和用户词库。
+
+predictor:
+  db: predict.db
+  max_candidates: 20
+  max_iterations: 10
 
 # 自定义短语：custom_phrase_t9.txt
 # ⚠️ 编码要用数字

@@ -13,6 +13,7 @@ import org.fcitx.fcitx5.android.core.FcitxEvent.PagedCandidateEvent
 import org.fcitx.fcitx5.android.core.FcitxEvent.InputPanelEvent
 import org.fcitx.fcitx5.android.core.FormattedText
 import org.fcitx.fcitx5.android.core.InputMethodEntry
+import org.fcitx.fcitx5.android.input.prediction.PostCommitPredictionState
 import org.fcitx.fcitx5.android.input.wm.InputWindow
 import org.mechdancer.dependency.DynamicScope
 
@@ -43,6 +44,8 @@ interface InputBroadcastReceiver {
     fun onPunctuationUpdate(mapping: Map<String, String>) {}
 
     fun onPreeditEmptyStateUpdate(empty: Boolean) {}
+
+    fun onPostCommitPredictionStateUpdate(state: PostCommitPredictionState) {}
 
     fun onReturnKeyDrawableUpdate(@DrawableRes resourceId: Int) {}
 

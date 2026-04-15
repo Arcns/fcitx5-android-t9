@@ -17,21 +17,8 @@
       ],
       "attributes": [],
       "versionCode": 101,
-      "versionName": "3cee4f6e",
-      "outputFile": "org.fcitx.fcitx5.android-3cee4f6e-armeabi-v7a-release.apk"
-    },
-    {
-      "type": "ONE_OF_MANY",
-      "filters": [
-        {
-          "filterType": "ABI",
-          "value": "x86"
-        }
-      ],
-      "attributes": [],
-      "versionCode": 103,
-      "versionName": "3cee4f6e",
-      "outputFile": "org.fcitx.fcitx5.android-3cee4f6e-x86-release.apk"
+      "versionName": "a1351525",
+      "outputFile": "org.fcitx.fcitx5.android-a1351525-armeabi-v7a-release.apk"
     },
     {
       "type": "ONE_OF_MANY",
@@ -43,8 +30,21 @@
       ],
       "attributes": [],
       "versionCode": 102,
-      "versionName": "3cee4f6e",
-      "outputFile": "org.fcitx.fcitx5.android-3cee4f6e-arm64-v8a-release.apk"
+      "versionName": "a1351525",
+      "outputFile": "org.fcitx.fcitx5.android-a1351525-arm64-v8a-release.apk"
+    },
+    {
+      "type": "ONE_OF_MANY",
+      "filters": [
+        {
+          "filterType": "ABI",
+          "value": "x86"
+        }
+      ],
+      "attributes": [],
+      "versionCode": 103,
+      "versionName": "a1351525",
+      "outputFile": "org.fcitx.fcitx5.android-a1351525-x86-release.apk"
     },
     {
       "type": "ONE_OF_MANY",
@@ -56,8 +56,8 @@
       ],
       "attributes": [],
       "versionCode": 104,
-      "versionName": "3cee4f6e",
-      "outputFile": "org.fcitx.fcitx5.android-3cee4f6e-x86_64-release.apk"
+      "versionName": "a1351525",
+      "outputFile": "org.fcitx.fcitx5.android-a1351525-x86_64-release.apk"
     }
   ],
   "elementType": "File",

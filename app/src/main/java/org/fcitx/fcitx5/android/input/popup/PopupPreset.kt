@@ -4,11 +4,22 @@
  */
 package org.fcitx.fcitx5.android.input.popup
 
+import org.fcitx.fcitx5.android.input.keyboard.t9PopupPresetLabel
+
 /**
  * based on
  * [fcitx5/src/im/keyboard/longpress.cpp](https://github.com/fcitx/fcitx5/blob/5.0.18/src/im/keyboard/longpress.cpp#L15)
  */
 val PopupPreset: Map<String, Array<String>> = hashMapOf(
+    t9PopupPresetLabel("1") to arrayOf("'", "1"),
+    t9PopupPresetLabel("2") to arrayOf("a", "b", "c", "A", "B", "C", "2"),
+    t9PopupPresetLabel("3") to arrayOf("d", "e", "f", "D", "E", "F", "3"),
+    t9PopupPresetLabel("4") to arrayOf("g", "h", "i", "G", "H", "I", "4"),
+    t9PopupPresetLabel("5") to arrayOf("j", "k", "l", "J", "K", "L", "5"),
+    t9PopupPresetLabel("6") to arrayOf("m", "n", "o", "M", "N", "O", "6"),
+    t9PopupPresetLabel("7") to arrayOf("p", "q", "r", "s", "P", "Q", "R", "S", "7"),
+    t9PopupPresetLabel("8") to arrayOf("t", "u", "v", "T", "U", "V", "8"),
+    t9PopupPresetLabel("9") to arrayOf("w", "x", "y", "z", "W", "X", "Y", "Z", "9"),
     //
     // Latin
     //

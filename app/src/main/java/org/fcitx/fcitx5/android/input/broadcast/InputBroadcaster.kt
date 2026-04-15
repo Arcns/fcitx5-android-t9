@@ -12,6 +12,7 @@ import org.fcitx.fcitx5.android.core.FcitxEvent.PagedCandidateEvent
 import org.fcitx.fcitx5.android.core.FcitxEvent.InputPanelEvent
 import org.fcitx.fcitx5.android.core.FormattedText
 import org.fcitx.fcitx5.android.core.InputMethodEntry
+import org.fcitx.fcitx5.android.input.prediction.PostCommitPredictionState
 import org.fcitx.fcitx5.android.input.wm.InputWindow
 import org.mechdancer.dependency.Dependent
 import org.mechdancer.dependency.DynamicScope
@@ -89,6 +90,10 @@ class InputBroadcaster : UniqueComponent<InputBroadcaster>(), Dependent, InputBr
 
     override fun onPreeditEmptyStateUpdate(empty: Boolean) {
         receivers.forEach { it.onPreeditEmptyStateUpdate(empty) }
+    }
+
+    override fun onPostCommitPredictionStateUpdate(state: PostCommitPredictionState) {
+        receivers.forEach { it.onPostCommitPredictionStateUpdate(state) }
     }
 
     override fun onReturnKeyDrawableUpdate(resourceId: Int) {

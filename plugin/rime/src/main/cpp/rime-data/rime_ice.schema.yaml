@@ -31,6 +31,9 @@ switches:
   - name: emoji
     states: [ 💀, 😄 ]
     reset: 1
+  - name: prediction
+    states: [ 关, 续 ]
+    reset: 1
   - name: full_shape
     states: [ 半角, 全角 ]
   - name: search_single_char  # search.lua 的功能开关，辅码查词时是否单字优先
@@ -42,6 +45,7 @@ switches:
 engine:
   processors:
     - lua_processor@*select_character  # 以词定字
+    - predictor
     - ascii_composer
     - recognizer
     - key_binder
@@ -58,6 +62,7 @@ engine:
     - punct_segmentor
     - fallback_segmentor
   translators:
+    - predict_translator
     - punct_translator
     - script_translator
     - lua_translator@*date_translator    # 时间、日期、星期
@@ -177,6 +182,11 @@ translator:
     - xform/([nl])ue/$1ve/     # 显示为 nve lve
     - xform/(?<=[A-Z])\s(?=[A-Z])//  # 消除大写字母之间的空格
   # dictionary_exclude: [肏屄, 鸡巴]  # 如有屏蔽 NSFW 词汇需求 librime >= 1.14.0 等价于从 .dict.yaml 中删除对应词条，但不影响组句和用户词库。
+
+predictor:
+  db: predict.db
+  max_candidates: 20
+  max_iterations: 10
 
 
 # 次翻译器，英文

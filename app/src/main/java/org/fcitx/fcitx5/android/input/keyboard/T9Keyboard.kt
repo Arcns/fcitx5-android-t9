@@ -21,6 +21,10 @@ import org.fcitx.fcitx5.android.input.t9.T9SideRailEntry
 import org.fcitx.fcitx5.android.input.t9.T9SideRailUi
 import splitties.views.imageResource
 
+private const val T9_POPUP_PRESET_PREFIX = "__t9_digit__:"
+
+internal fun t9PopupPresetLabel(digit: String): String = "$T9_POPUP_PRESET_PREFIX$digit"
+
 private const val T9_CONTENT_WIDTH_WEIGHT = 0.82f
 private const val T9_FUNCTION_COLUMN_WIDTH_WEIGHT = 0.18f
 private const val T9_RAIL_WIDTH_WEIGHT = 0.18f
@@ -31,7 +35,6 @@ private class T9DigitKey(
     displayText: String,
     inputAct: String,
     letters: String,
-    longPressText: String = letters.lowercase(),
     percentWidth: Float = 0f,
 ) : KeyDef(
     appearance = KeyDef.Appearance.AltText(
@@ -40,13 +43,13 @@ private class T9DigitKey(
         textSize = 30f,
         percentWidth = percentWidth
     ),
-    behaviors = setOf(
-        KeyDef.Behavior.Press(KeyAction.FcitxKeyAction(inputAct)),
-        KeyDef.Behavior.LongPress(KeyAction.CommitAction(longPressText))
-    ),
+    behaviors = setOf(KeyDef.Behavior.Press(KeyAction.FcitxKeyAction(inputAct))),
     popup = arrayOf(
         KeyDef.Popup.AltPreview(displayText, letters),
-        KeyDef.Popup.Preview(displayText)
+        KeyDef.Popup.Preview(displayText),
+        // Keep Keyboard last so Gesture.Up triggers the focused popup key
+        // before preview handlers dismiss the popup container.
+        KeyDef.Popup.Keyboard(t9PopupPresetLabel(displayText))
     )
 )
 
@@ -121,19 +124,19 @@ private class T9TopGridKeyboard(
     companion object {
         val Layout: List<List<KeyDef>> = listOf(
             listOf(
-                T9DigitKey("1", "'", "'", longPressText = "'"),
+                T9DigitKey("1", "'", "'"),
                 T9DigitKey("2", "2", "ABC"),
                 T9DigitKey("3", "3", "DEF")
             ),
             listOf(
-                T9DigitKey("4", "4", "GHI", longPressText = "g"),
-                T9DigitKey("5", "5", "JKL", longPressText = "j"),
-                T9DigitKey("6", "6", "MNO", longPressText = "m")
+                T9DigitKey("4", "4", "GHI"),
+                T9DigitKey("5", "5", "JKL"),
+                T9DigitKey("6", "6", "MNO")
             ),
             listOf(
-                T9DigitKey("7", "7", "PQRS", longPressText = "p"),
-                T9DigitKey("8", "8", "TUV", longPressText = "t"),
-                T9DigitKey("9", "9", "WXYZ", longPressText = "w")
+                T9DigitKey("7", "7", "PQRS"),
+                T9DigitKey("8", "8", "TUV"),
+                T9DigitKey("9", "9", "WXYZ")
             )
         )
     }

@@ -34,6 +34,8 @@ import org.fcitx.fcitx5.android.input.keyboard.CommonKeyActionListener
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction
 import org.fcitx.fcitx5.android.input.keyboard.KeyActionListener
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardWindow
+import org.fcitx.fcitx5.android.input.prediction.PostCommitPredictionPhase
+import org.fcitx.fcitx5.android.input.prediction.PostCommitPredictionState
 import org.fcitx.fcitx5.android.input.wm.InputWindow
 import org.fcitx.fcitx5.android.input.wm.InputWindowManager
 import org.mechdancer.dependency.manager.must
@@ -55,6 +57,8 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>> :
     protected val disableAnimation by AppPrefs.getInstance().advanced.disableAnimation
 
     private lateinit var candidateLayout: ExpandedCandidateLayout
+    private var lastPreeditEmpty = true
+    private var predictionState = PostCommitPredictionState()
 
     protected val dividerDrawable by lazy {
         ShapeDrawable(RectShape()).apply {
@@ -164,7 +168,18 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>> :
     }
 
     override fun onPreeditEmptyStateUpdate(empty: Boolean) {
+        lastPreeditEmpty = empty
         if (empty) {
+            if (predictionState.awaitingCandidates || predictionState.active) {
+                return
+            }
+            windowManager.attachWindow(KeyboardWindow)
+        }
+    }
+
+    override fun onPostCommitPredictionStateUpdate(state: PostCommitPredictionState) {
+        predictionState = state
+        if (lastPreeditEmpty && state.phase == PostCommitPredictionPhase.Idle) {
             windowManager.attachWindow(KeyboardWindow)
         }
     }
