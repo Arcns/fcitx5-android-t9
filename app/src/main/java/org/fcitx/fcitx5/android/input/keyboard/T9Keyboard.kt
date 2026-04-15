@@ -30,26 +30,27 @@ private const val T9_FUNCTION_COLUMN_WIDTH_WEIGHT = 0.18f
 private const val T9_RAIL_WIDTH_WEIGHT = 0.18f
 private const val T9_TOP_GRID_WIDTH_WEIGHT = 0.64f
 private const val T9_BOTTOM_SMALL_KEY_PERCENT = T9_RAIL_WIDTH_WEIGHT / T9_CONTENT_WIDTH_WEIGHT
+private const val T9_DIGIT_KEY_MAIN_TEXT_SIZE = 24f
 
 private class T9DigitKey(
-    displayText: String,
+    digit: String,
     inputAct: String,
     letters: String,
     percentWidth: Float = 0f,
 ) : KeyDef(
     appearance = KeyDef.Appearance.AltText(
-        displayText = displayText,
-        altText = letters,
-        textSize = 30f,
+        displayText = letters,
+        altText = digit,
+        textSize = T9_DIGIT_KEY_MAIN_TEXT_SIZE,
         percentWidth = percentWidth
     ),
     behaviors = setOf(KeyDef.Behavior.Press(KeyAction.FcitxKeyAction(inputAct))),
     popup = arrayOf(
-        KeyDef.Popup.AltPreview(displayText, letters),
-        KeyDef.Popup.Preview(displayText),
+        KeyDef.Popup.AltPreview(digit, letters),
+        KeyDef.Popup.Preview(digit),
         // Keep Keyboard last so Gesture.Up triggers the focused popup key
         // before preview handlers dismiss the popup container.
-        KeyDef.Popup.Keyboard(t9PopupPresetLabel(displayText))
+        KeyDef.Popup.Keyboard(t9PopupPresetLabel(digit))
     )
 )
 

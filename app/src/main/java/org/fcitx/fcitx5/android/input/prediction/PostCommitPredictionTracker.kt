@@ -54,6 +54,12 @@ class PostCommitPredictionTracker(
         }
     }
 
+    fun consumeDeleteActionIfPredictionVisible(): Boolean {
+        if (state.phase != PostCommitPredictionPhase.Active) return false
+        reset()
+        return true
+    }
+
     fun reset() {
         state = PostCommitPredictionState()
     }

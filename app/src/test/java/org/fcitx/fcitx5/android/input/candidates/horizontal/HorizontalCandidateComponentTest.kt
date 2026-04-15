@@ -5,6 +5,8 @@
 package org.fcitx.fcitx5.android.input.candidates.horizontal
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HorizontalCandidateComponentTest {
@@ -44,6 +46,26 @@ class HorizontalCandidateComponentTest {
                 visibleCount = 5,
                 hasPrev = false,
                 hasNext = false
+            )
+        )
+    }
+
+    @Test
+    fun pagedModeTurnsOffWhenT9ContextIsInactive() {
+        assertFalse(
+            HorizontalCandidateComponent.shouldUsePagedCandidates(
+                usePagedCandidates = true,
+                isT9ModeActive = false
+            )
+        )
+    }
+
+    @Test
+    fun pagedModeStaysOnWhenT9ContextIsActive() {
+        assertTrue(
+            HorizontalCandidateComponent.shouldUsePagedCandidates(
+                usePagedCandidates = true,
+                isT9ModeActive = true
             )
         )
     }

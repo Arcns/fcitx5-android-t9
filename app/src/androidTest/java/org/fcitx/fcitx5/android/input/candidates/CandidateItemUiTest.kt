@@ -11,9 +11,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.AndroidJUnit4
 import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
+import org.fcitx.fcitx5.android.input.candidates.expanded.PagingCandidateViewAdapter
 import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateViewAdapter
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import splitties.dimensions.dp
@@ -59,4 +61,49 @@ class CandidateItemUiTest {
             holder.itemView.layoutParams.height
         )
     }
+
+    @Test
+    fun horizontalCandidatesCanHideCommentWithoutChangingCandidateOrIndex() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val adapter = HorizontalCandidateViewAdapter(ThemeManager.activeTheme)
+        val candidate = FcitxEvent.Candidate("", "nihao", "ni hao")
+        lateinit var holder: CandidateViewHolder
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val parent = FrameLayout(context)
+            holder = adapter.onCreateViewHolder(parent, 0)
+            adapter.showCandidateComment = false
+            adapter.updateCandidates(arrayOf(candidate), 1)
+            adapter.onBindViewHolder(holder, 0)
+        }
+
+        assertEquals("nihao", holder.ui.text.text.toString())
+        assertEquals(candidate, holder.candidate)
+        assertEquals(0, holder.idx)
+        assertFalse(holder.ui.text.text.toString().contains("ni hao"))
+    }
+
+    @Test
+    fun expandedCandidatesCanHideCommentWithoutChangingCandidateOrIndex() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val adapter = PagingCandidateViewAdapter(ThemeManager.activeTheme)
+        val candidate = FcitxEvent.Candidate("", "nihao", "ni hao")
+        lateinit var holder: CandidateViewHolder
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val parent = FrameLayout(context)
+            holder = adapter.onCreateViewHolder(parent, 0)
+            adapter.showCandidateComment = false
+            holder.ui.update(candidate, showComment = adapter.showCandidateComment)
+            holder.text = candidate.text
+            holder.candidate = candidate
+            holder.idx = 0
+        }
+
+        assertEquals("nihao", holder.ui.text.text.toString())
+        assertEquals(candidate, holder.candidate)
+        assertEquals(0, holder.idx)
+        assertFalse(holder.ui.text.text.toString().contains("ni hao"))
+    }
+
 }

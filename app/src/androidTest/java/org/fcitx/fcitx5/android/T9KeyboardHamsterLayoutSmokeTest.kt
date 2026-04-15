@@ -11,6 +11,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.recyclerview.widget.RecyclerView
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
+import org.fcitx.fcitx5.android.input.keyboard.AltTextKeyView
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction
 import org.fcitx.fcitx5.android.input.keyboard.T9Keyboard
 import org.fcitx.fcitx5.android.input.keyboard.TextKeyView
@@ -18,6 +19,7 @@ import org.fcitx.fcitx5.android.input.picker.PickerWindow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals as assertFloatEquals
 import org.junit.Test
 
 class T9KeyboardHamsterLayoutSmokeTest {
@@ -49,10 +51,12 @@ class T9KeyboardHamsterLayoutSmokeTest {
         assertEquals(0, leftInRoot(symbolKey!!))
         assertEquals(bottomInRoot(rail), topInRoot(symbolKey))
 
-        val labels = linkedSetOf<String>()
-        collectTextLabels(keyboard, labels)
-        assertTrue(labels.containsAll(listOf("1", "2", "3", "4", "5", "6", "7", "8", "9")))
-        assertTrue(labels.containsAll(listOf("重输", "符", "123", "ABC")))
+        val mainLabels = linkedSetOf<String>()
+        val secondaryLabels = linkedSetOf<String>()
+        collectTextLabels(keyboard, mainLabels, secondaryLabels)
+        assertTrue(mainLabels.containsAll(listOf("ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ")))
+        assertTrue(secondaryLabels.containsAll(listOf("1", "2", "3", "4", "5", "6", "7", "8", "9")))
+        assertTrue(mainLabels.containsAll(listOf("重输", "符", "123", "中")))
     }
 
     @Test
@@ -72,7 +76,7 @@ class T9KeyboardHamsterLayoutSmokeTest {
 
         val symbolKey = findVisibleTextKey(keyboard, "符")
         val numberKey = findVisibleTextKey(keyboard, "123")
-        val abcKey = findVisibleTextKey(keyboard, "ABC")
+        val abcKey = findBottomMostTextKey(keyboard, "ABC")
         val spaceKey = keyboard.findViewById<View>(R.id.button_space)
 
         assertNotNull(symbolKey)
@@ -100,6 +104,27 @@ class T9KeyboardHamsterLayoutSmokeTest {
         )
     }
 
+    @Test
+    fun t9DigitKeysUseReferenceSizedMainLabels() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        lateinit var keyboard: T9Keyboard
+        lateinit var key: TextKeyView
+
+        instrumentation.runOnMainSync {
+            keyboard = T9Keyboard(context, ThemeManager.activeTheme)
+            keyboard.measure(
+                MeasureSpec.makeMeasureSpec(1080, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(720, MeasureSpec.EXACTLY)
+            )
+            keyboard.layout(0, 0, 1080, 720)
+            key = findVisibleTextKey(keyboard, "ABC") as TextKeyView
+        }
+
+        val density = context.resources.displayMetrics.density
+        assertFloatEquals(24f, key.mainText.textSize / density, 0.5f)
+    }
+
     private fun performClick(view: View) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.runOnMainSync {
@@ -107,13 +132,20 @@ class T9KeyboardHamsterLayoutSmokeTest {
         }
     }
 
-    private fun collectTextLabels(view: View, output: MutableSet<String>) {
+    private fun collectTextLabels(
+        view: View,
+        mainLabels: MutableSet<String>,
+        secondaryLabels: MutableSet<String>,
+    ) {
         if (view is TextKeyView) {
-            output += view.mainText.text.toString()
+            mainLabels += view.mainText.text.toString()
+            if (view is AltTextKeyView) {
+                secondaryLabels += view.altText.text.toString()
+            }
         }
         if (view is ViewGroup) {
             for (index in 0 until view.childCount) {
-                collectTextLabels(view.getChildAt(index), output)
+                collectTextLabels(view.getChildAt(index), mainLabels, secondaryLabels)
             }
         }
     }
@@ -128,6 +160,23 @@ class T9KeyboardHamsterLayoutSmokeTest {
             }
         }
         return null
+    }
+
+    private fun findBottomMostTextKey(view: View, label: String): View? {
+        val matches = mutableListOf<View>()
+        collectMatchingTextKeys(view, label, matches)
+        return matches.maxByOrNull(::topInRoot)
+    }
+
+    private fun collectMatchingTextKeys(view: View, label: String, matches: MutableList<View>) {
+        if (view is TextKeyView && view.mainText.text.toString() == label) {
+            matches += view
+        }
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) {
+                collectMatchingTextKeys(view.getChildAt(index), label, matches)
+            }
+        }
     }
 
     private fun findRecyclerView(view: View): RecyclerView? {

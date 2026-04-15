@@ -43,7 +43,12 @@ object FcitxDaemon {
     private val realFcitx by lazy { Fcitx(appContext) }
 
     // don't leak fcitx instance
-    private val fcitxImpl by lazy { object : FcitxAPI by realFcitx {} }
+    private val fcitxImpl by lazy {
+        object : FcitxAPI by realFcitx {
+            override suspend fun getStructuredCandidates(offset: Int, limit: Int) =
+                realFcitx.getStructuredCandidates(offset, limit)
+        }
+    }
 
     private fun mkConnection(name: String) = object : FcitxConnection {
 

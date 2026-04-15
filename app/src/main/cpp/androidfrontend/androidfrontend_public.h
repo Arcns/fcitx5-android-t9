@@ -72,6 +72,9 @@ FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, setCapabilityFlags,
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, getCandidates,
                              std::vector<std::string>(const int, const int))
 
+FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, getStructuredCandidates,
+                             std::vector<CandidateEntity>(const int, const int))
+
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, getCandidateActions,
                              std::vector<CandidateAction>(const int))
 

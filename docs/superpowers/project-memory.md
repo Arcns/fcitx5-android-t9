@@ -1,266 +1,191 @@
 # fcitx5-android Project Memory
 
 这份文档只保留“后续窗口最值得先知道的长期事实”。
-目标是减少重复摸索、误判验收和无效试错。
+目标：减少重复摸索、误判验收和无效试错。
 
 ## 1. 先看哪里
 
-### 1.1 需求与计划
+### 1.1 需求与方案
 
-- 九宫格总方案：
+- 九宫格主方案：
   [docs/superpowers/plans/拼音九宫格开发方案.md](/Users/arc/AndroidStudioProjects/fcitx5-android/docs/superpowers/plans/拼音九宫格开发方案.md)
-- 第三阶段计划：
+- Stage1~Stage3 计划：
+  [docs/superpowers/plans/2026-04-09-rime-ice-stage1.md](/Users/arc/AndroidStudioProjects/fcitx5-android/docs/superpowers/plans/2026-04-09-rime-ice-stage1.md)
+  [docs/superpowers/plans/2026-04-10-rime-ice-stage2.md](/Users/arc/AndroidStudioProjects/fcitx5-android/docs/superpowers/plans/2026-04-10-rime-ice-stage2.md)
   [docs/superpowers/plans/2026-04-10-rime-ice-stage3.md](/Users/arc/AndroidStudioProjects/fcitx5-android/docs/superpowers/plans/2026-04-10-rime-ice-stage3.md)
-- Hamster/T9/Rime 对照分析：
-  [docs/superpowers/specs/2026-04-11-hamster-t9-rime-analysis.md](/Users/arc/AndroidStudioProjects/fcitx5-android/docs/superpowers/specs/2026-04-11-hamster-t9-rime-analysis.md)
+- librime-predict 生成链路与可复现结论：
+  [docs/superpowers/specs/2026-04-14-librime-predict-build-chain.md](/Users/arc/AndroidStudioProjects/fcitx5-android/docs/superpowers/specs/2026-04-14-librime-predict-build-chain.md)
 
-### 1.2 关键代码入口
+### 1.2 关键入口代码
 
-- App/native bridge：
-  [app/src/main/java/org/fcitx/fcitx5/android/core/Fcitx.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/core/Fcitx.kt)
-  [app/src/main/java/org/fcitx/fcitx5/android/core/FcitxAPI.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/core/FcitxAPI.kt)
-  [app/src/main/cpp/native-lib.cpp](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/cpp/native-lib.cpp)
-- 输入法 service：
+- 输入法主编排：
   [app/src/main/java/org/fcitx/fcitx5/android/input/FcitxInputMethodService.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/FcitxInputMethodService.kt)
-- 键盘与 T9 UI：
-  [app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyboardWindow.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyboardWindow.kt)
-  [app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/T9Keyboard.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/T9Keyboard.kt)
+- Post-commit prediction 状态机：
+  [app/src/main/java/org/fcitx/fcitx5/android/input/prediction/PostCommitPredictionTracker.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/prediction/PostCommitPredictionTracker.kt)
+- 展开候选窗口与收起语义：
+  [app/src/main/java/org/fcitx/fcitx5/android/input/candidates/expanded/window/BaseExpandedCandidateWindow.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/candidates/expanded/window/BaseExpandedCandidateWindow.kt)
 - T9 状态层：
   [app/src/main/java/org/fcitx/fcitx5/android/input/t9/T9Coordinator.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/t9/T9Coordinator.kt)
   [app/src/main/java/org/fcitx/fcitx5/android/input/t9/T9SessionReducer.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/t9/T9SessionReducer.kt)
-  [app/src/main/java/org/fcitx/fcitx5/android/input/t9/T9SessionCommandExecutor.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/t9/T9SessionCommandExecutor.kt)
-  [app/src/main/java/org/fcitx/fcitx5/android/input/t9/T9PinyinResolver.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/t9/T9PinyinResolver.kt)
-- Rime plugin/session：
-  [plugin/rime/src/main/cpp/fcitx5-rime/src/rimeengine.cpp](/Users/arc/AndroidStudioProjects/fcitx5-android/plugin/rime/src/main/cpp/fcitx5-rime/src/rimeengine.cpp)
+- Rime schema 真源：
+  [plugin/rime/src/main/cpp/rime-data/rime_ice.schema.yaml](/Users/arc/AndroidStudioProjects/fcitx5-android/plugin/rime/src/main/cpp/rime-data/rime_ice.schema.yaml)
   [plugin/rime/src/main/cpp/rime-data/t9.schema.yaml](/Users/arc/AndroidStudioProjects/fcitx5-android/plugin/rime/src/main/cpp/rime-data/t9.schema.yaml)
-  [plugin/rime/src/main/cpp/rime-data/lua/fcitx5_t9_processor.lua](/Users/arc/AndroidStudioProjects/fcitx5-android/plugin/rime/src/main/cpp/rime-data/lua/fcitx5_t9_processor.lua)
-- 测试基建：
-  [app/src/androidTest/java/org/fcitx/fcitx5/android/FcitxTest.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/androidTest/java/org/fcitx/fcitx5/android/FcitxTest.kt)
-  [app/src/androidTest/java/org/fcitx/fcitx5/android/RimeIceStage2Test.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/androidTest/java/org/fcitx/fcitx5/android/RimeIceStage2Test.kt)
-  [app/src/androidTest/java/org/fcitx/fcitx5/android/RimeIceStage3Test.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/androidTest/java/org/fcitx/fcitx5/android/RimeIceStage3Test.kt)
+- 预测库生成工具：
+  [tools/predict/build_simplified_predict_db_from_official_release.sh](/Users/arc/AndroidStudioProjects/fcitx5-android/tools/predict/build_simplified_predict_db_from_official_release.sh)
+  [tools/predict/build_predict_db_from_tsv.sh](/Users/arc/AndroidStudioProjects/fcitx5-android/tools/predict/build_predict_db_from_tsv.sh)
 
-## 2. 不能偏的架构边界
+## 2. 架构边界（不要偏）
 
 ### 2.1 九宫格主路线
 
-- 唯一路线仍是：
-  `fcitx5-android -> Lua/t9_processor -> Rime-ice`
-- 前端可以复用 `fcitx5-android` 现有框架、UI 通道、候选栏和 service。
-- 前端不能拥有 T9 语义 authority，不要再做这些事：
-  - digits replay
-  - comment parser 驱动 rail
-  - 前端自己算拼音/候选
-  - 前端伪状态机替代引擎状态
+- 主路线仍是：
+  `fcitx5-android -> lua/t9_processor -> Rime-ice`
+- 前端可复用现有候选栏、展开页、service 广播通道。
+- 前端不能自建 T9 authority（不要重建 digits replay/comment parser 驱动候选逻辑）。
 
-### 2.2 Rime 资源真源
+### 2.2 Rime 数据源边界
 
-- 唯一手工可编辑真源：
+- 唯一手工可编辑真源目录：
   [plugin/rime/src/main/cpp/rime-data](/Users/arc/AndroidStudioProjects/fcitx5-android/plugin/rime/src/main/cpp/rime-data)
 - 不要手改：
   `plugin/rime/src/main/assets/usr/share/rime-data/`
-- `rime-data/` 目录结构必须保持上游层级，不能拍平：
-  - `lua/`
-  - `opencc/`
-  - `cn_dicts/`
-  - `en_dicts/`
+- `rime-data` 层级必须保留（`lua/`, `opencc/`, `cn_dicts/`, `en_dicts/` 等目录不能拍平）。
 
-### 2.3 T9 authority 在哪里
+### 2.3 T9 authority 分层
 
-- T9 真相源不在 rail UI，不在 comment，不在测试 helper。
-- 当前 authority 分层：
-  - session/runtime 真相：Rime + plugin.rime
-  - service/coordinator 编排：`FcitxInputMethodService` + `T9Coordinator`
-  - UI 投影：`KeyboardWindow` / `T9Keyboard` / rail component
+- session/runtime 真相：Rime + plugin/rime
+- service 编排：`FcitxInputMethodService` + `T9Coordinator`
+- UI 投影：`KeyboardWindow` / `T9Keyboard` / candidate UI
 
-## 3. 当前稳定的 T9 关键事实
+## 3. 当前稳定事实（T9 + Prediction）
 
-### 3.1 raw input 不是纯数字
+### 3.1 T9 raw input 不是纯数字
 
-- 当前 stage2/stage3 使用的是代表字符 raw input，不是 Hamster 那种纯数字 `inputKeys`。
-- 代表字符 bucket：
-  - `'`
-  - `a d g j m p t w`
+- 当前链路使用代表字符 bucket（含 `'` 与字母桶），不是 Hamster 的纯数字 `inputKeys` 模型。
 - side rail 干预后，raw input 允许混入真实字母。
 
-### 3.2 schema 必须支持代表字符 bucket
+### 3.2 `t9.schema.yaml` 必须保留 bucket derive
 
-- 因为 Lua 送进 Rime 的不是纯数字，所以 `t9.schema.yaml` 必须显式补 bucket derive：
-  - `[abc] -> a`
-  - `[def] -> d`
-  - `[ghi] -> g`
-  - `[jkl] -> j`
-  - `[mno] -> m`
-  - `[pqrs] -> p`
-  - `[tuv] -> t`
-  - `[wxyz] -> w`
-- 不补这层，`94126` 会偏到错误候选路径。
+- 因 Lua 送入 Rime 的并非纯数字，`speller/algebra` 的 bucket derive 不能删。
+- 删掉会导致 `94126/233` 等路径明显偏候选。
 
-### 3.3 `replaceInputRange(...)` 的真实边界
+### 3.3 Post-commit prediction 已接入主链
 
-- 这是 stage3 关键 helper，但它不是 Hamster 同级 session replace 原语。
-- 它仍然是当前 app/runtime 暴露面上的 helper，不能把它误当成：
-  - display/preedit 坐标 API
-  - session-native in-place replace
-- confirmed-prefix 场景里，不能直接把 preedit 坐标喂给它。
+- 生效范围：`ime == rime` 且 schema in `{rime_ice, t9}`。
+- service 侧状态机：
+  `Idle -> Pending -> Active`（见 `PostCommitPredictionTracker`）。
+- 触发与同步：
+  - `CommitStringEvent` 后 `armPostCommitPrediction(...)`
+  - `InputPanelEvent` / `CandidateListEvent` / `PagedCandidateEvent` 同步 phase
+  - 清理去抖延迟：`PENDING_PREDICTION_CLEAR_DELAY_MS = 180ms`
 
-### 3.4 session debug snapshot 很重要
+### 3.4 删除键与预测态语义（本次窗口确认）
 
-- 已经有一条可用的只读 session 快照链：
-  - `plugin.rime::readDebugSnapshot(InputContext*)`
-  - `androidfrontend::readDebugSnapshot()`
-  - `Fcitx.readRimeDebugSnapshot()`
-- 后续 mixed-chain 或删除问题，不要只靠 `readInput()/preedit` 猜。
-- 优先同时看：
-  - `fcitx.readInput()/readCaret()`
-  - `inputPanelCached.preedit`
-  - `readRimeDebugSnapshot()`
+- 当预测态 `Active` 且候选栏显示预测候选时：
+  - 删除键先消费预测态（清空预测候选）
+  - 不应先删 composing/host 文本
+- 入口实现：
+  - `consumeDeleteActionForPostCommitPrediction()`
+  - 在 `onT9BackspaceRequested()` 与 `handleBackspaceKey()` 前置调用
 
-## 4. T9 产品行为硬规则
+### 3.5 展开候选页与预测态语义（本次窗口确认）
 
-### 4.1 删除键必须对齐成熟产品/Hamster
+- 预期：在展开页选词后若进入预测态，应该退出展开页，回到主候选栏显示预测候选。
+- 现实现：`BaseExpandedCandidateWindow#onPostCommitPredictionStateUpdate`
+  - `Pending`：不收起
+  - `Active/Idle` 且 `preedit` 空、窗口已附着时：`attachWindow(KeyboardWindow)` 收起展开页
 
-- 删除顺序应该是：
-  1. 优先撤销最近一次固定拼音/rail 干预
-  2. 再回退已确认前缀
-  3. 再删 composing/raw input
-  4. 无可回退内容时，删除宿主输入框文字
-- `重输` 不是删除的一种，它必须走独立 reset 路径。
+### 3.6 预测数据库事实
 
-### 4.2 side rail 的真实语义
+- schema 已启用 `predictor` + `predict_translator`，数据库名 `predict.db`。
+- 当前仓库内预测库位置：
+  [plugin/rime/src/main/cpp/rime-data/predict.db](/Users/arc/AndroidStudioProjects/fcitx5-android/plugin/rime/src/main/cpp/rime-data/predict.db)
+- 该库由官方链路生成并做简体化处理（工具在 `tools/predict/`）。
 
-- side rail 不是 comment 展示栏。
-- side rail 只应展示真实可选的拼音分段干预候选。
-- 不能再展示 `agmmg/pgmg` 这类代表字符 token。
-- side rail 点击必须回到 `onT9SideRailSelected(...)`，不能偷走成删除/重输。
+### 3.7 简体市场约束已落测试
 
-### 4.3 候选测试不要用“包含文本”点击
+- 回归要求：预测候选应出现简体（如 `我们`），不应出现繁体（如 `我們`）。
+- 见：
+  `RimePredictionTest#simplifiedPredictionCandidatesStaySimplifiedAfterCommit`
 
-- 当前测试里拿到的候选常常是 `text + comment` 平铺串。
-- 不能再用“只要字符串包含 `北京` 就点”的方式做连续选词验收。
-- 更稳方式：
-  - `substringBefore(' ')`
-  - 或直接用结构化 `PagedCandidateSnapshot.candidates[i].text`
+## 4. 候选与展开页的长期注意点
 
-## 5. 调试与验证套路
+### 4.1 展开页不要回退到扁平候选字符串
 
-### 5.1 安装顺序
+- T9 展开页使用扁平 `getCandidates(offset, limit)` 会把 `text + comment` 混成展示文本。
+- 稳定做法是结构化候选链路：
+  `getStructuredCandidates -> CandidatesPagingSource -> Expanded adapter`
 
-- 改了 `plugin/rime` 后，测试前通常要显式安装 3 个 APK：
+### 4.2 UI 验收不要用“包含字符串就点”
+
+- 候选文本常含 comment，测试点击不能只靠 `contains("北京")`。
+- 应取结构化 `candidate.text` 或 `substringBefore(' ')` 做精确匹配。
+
+## 5. 测试与回归清单
+
+### 5.1 Prediction 主链回归
+
+- [app/src/androidTest/java/org/fcitx/fcitx5/android/RimePredictionTest.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/androidTest/java/org/fcitx/fcitx5/android/RimePredictionTest.kt)
+  - `predictDatabaseIsBundledIntoRuntimeRimeData`
+  - `rimeIceCommitCanEnterPredictionAndContinueOnce`
+  - `t9CommitCanEnterPredictionAndContinueOnce`
+  - `simplifiedPredictionCandidatesStaySimplifiedAfterCommit`
+
+### 5.2 展开页+预测交互回归（本次新增）
+
+- [app/src/androidTest/java/org/fcitx/fcitx5/android/RimeIceStage3UiAcceptanceTest.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/androidTest/java/org/fcitx/fcitx5/android/RimeIceStage3UiAcceptanceTest.kt)
+  - `expandedSelectionThatTriggersPredictionReturnsToMainCandidateBar`
+
+### 5.3 JVM 状态机回归
+
+- [app/src/test/java/org/fcitx/fcitx5/android/input/prediction/PostCommitPredictionTrackerTest.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/test/java/org/fcitx/fcitx5/android/input/prediction/PostCommitPredictionTrackerTest.kt)
+
+## 6. 构建与排障套路
+
+### 6.1 plugin/rime 改动后的安装顺序
+
+- 常用：
   `./gradlew :app:installDebug :plugin:rime:installDebug :app:installDebugAndroidTest`
-- Debug 包名：
-  - app：`org.fcitx.fcitx5.android.debug`
-  - test：`org.fcitx.fcitx5.android.debug.test`
-  - plugin：`org.fcitx.fcitx5.android.plugin.rime.debug`
 
-### 5.2 模拟器/真机最稳的跑法
+### 6.2 instrumentation 稳定性
 
-- 优先用单条 `adb shell am instrument ...`，不要默认 `connectedDebugAndroidTest`。
-- 本机 `adb`：
-  `/Users/arc/Library/Android/sdk/platform-tools/adb`
-- 单条测试示例：
-  `/Users/arc/Library/Android/sdk/platform-tools/adb shell am instrument -w -e class org.fcitx.fcitx5.android.RimeIceStage3Test#serviceBackspaceDeletesHostInputWhenNoT9CompositionRemains org.fcitx.fcitx5.android.debug.test/androidx.test.runner.AndroidJUnitRunner`
-
-### 5.3 这次窗口确认过的“模拟器调试”经验
-
-- 不要并行往同一台模拟器发多条 instrumentation。
-  这会导致：
-  - `Process crashed`
-  - 误判成产品崩溃
-- 卡住或状态脏了时，先 force-stop：
+- 不要并行向同一模拟器发多条 instrumentation。
+- 卡住/状态脏时先：
   - `adb shell am force-stop org.fcitx.fcitx5.android.debug`
   - `adb shell am force-stop org.fcitx.fcitx5.android.debug.test`
-- 单条用例前先 `adb logcat -c`，再跑，定位更干净。
-- 如果测试在等 IME service、可见键盘、input connection：
-  - 先 `switchSystemImeToFcitx()`
-  - 再启动 `ClipboardEditActivity`
-  - 再等可见按钮或 service
-- 对 IME 交互类用例，最好先 `FcitxTestEnvironment.restart(resetData = true)`，再：
-  - `waitForEnabledIme("rime")`
-  - `useIme("rime")`
-  - `setRimeSchema("t9")`
+  - `adb logcat -c`
 
-### 5.4 删除键调试时最该先确认什么
+### 6.3 KSP 缓存损坏优先清缓存
 
-- 先确认红圈删除键是否真的进了 `onT9BackspaceRequested()`。
-- 不要一上来只修 reducer/service 语义。
-- 当前有一条专门的按钮入口验证：
-  `RimeIceStage3Test#tappingVisibleT9BackspaceKeyReachesServiceHandler`
-- 这次窗口踩实的一个坑：
-  “逻辑看起来改对了”不等于“红圈键真实点下去就生效”。
+- 典型报错：`NoSuchFileException ... kspCaches` / `Storage corrupted ... lookups.tab_i`
+- 先清：
+  - `app/build/kspCaches`
+  - `app/build/generated/ksp`
+  - `app/build/tmp/kspCaches`
 
-### 5.5 当 `currentInputConnection` 让你误判时
+### 6.4 Gradle journal 锁冲突（本次窗口确认）
 
-- IME 重绑、EditText `setText()/setSelection()`、Activity 切换都会让 `currentInputConnection` 出现短暂空窗。
-- 这次窗口确认过：
-  - 有时红圈键事件已经到了 T9 删除链
-  - 但 `handleT9HostBackspace()` 当下拿到的 `currentInputConnection` 仍可能为空
-- 当前更稳的处理是：
-  - 宿主删除先复用 fcitx 现有 backspace 轮子兜底
-  - 不要因为 `currentInputConnection == null` 就直接吞掉
+- 症状：
+  `Timeout waiting to lock journal cache (/Users/arc/.gradle/caches/journal-1)`
+- 根因：
+  旧 Gradle daemon 持有 `journal-1.lock`（看日志里的 `Owner PID`）。
+- 稳定处理：
+  1. `./gradlew --stop`
+  2. `pkill -f "org.gradle.launcher.daemon.bootstrap.GradleDaemon"`
+  3. `lsof /Users/arc/.gradle/caches/journal-1/journal-1.lock`（确认无占用或仅新 daemon）
+  4. 再跑 `./gradlew help` 或目标构建任务
+- 不要在进程仍存活时硬删 lock 文件。
 
-### 5.6 instrumentation runner 的一个已知坑
+## 7. 常用命令
 
-- `app/build.gradle.kts` 里不要把 `junit:junit` 直接塞进 `androidTestImplementation`。
-- 在当前 `androidx.test:runner:1.7.0 + API 31` 组合下，会炸成：
-  `VerifyError ... org.junit.runners.Suite`
-
-## 6. 当前测试 helper 的重要边界
-
-- `FcitxTestEnvironment.readRawInput()` 不是“纯 daemon raw input”。
-  它在 daemon raw 为空时会回退到 `inputPanelCached.preedit`。
-- 所以后续诊断要分开看：
-  - `fcitx.readInput()/readCaret()`
-  - `FcitxTestEnvironment.readRawInput()`
-  - `inputPanelCached.preedit`
-- `replaceRawInputRange(...)` 是 test-only 等价 helper，本质还是 `setInput + setCaret`。
-- 不要拿它证明 session-native replace 已经存在。
-
-## 7. Hamster 相关结论
-
-### 7.1 可以复刻什么
-
-- 应复刻 Hamster 的行为语义：
-  - rail 干预是改拼音路径，不是 commit
-  - 先选前缀，tail 继续收敛
-  - 删除优先回退最近干预
-  - mixed-chain 不断链
-
-### 7.2 不能机械照搬什么
-
-- Hamster 用的是更接近纯数字 `inputKeys + replaceInputKeys(...)` 的模型。
-- 当前仓不是这个真相源模型。
-- 不能直接把 Hamster 的实现细节原样抄到当前 app 层。
-
-### 7.3 `replace_input` 依赖事实
-
-- Hamster 的 `LibrimeKit` 头里有 `RimeReplaceInput(...) / replace_input(...)`。
-- 当前仓 vendored `librime` 和官方 `librime 1.12/1.14` 没这条 API。
-- 所以“Hamster 同级 session replace 原语”如果以后要做，意味着：
-  - 要么引入定制 API
-  - 要么维护补丁版 librime
-- 不要再误以为“升级官方 librime 版本”就自然有。
-
-## 8. 当前状态判断
-
-- stage3 技术主链已经打通很多，但“样例通过”不等于“产品真实可用”。
-- 后续窗口不要再只用计划样例、局部 instrumentation 或单点绿灯就宣称“阶段完成”。
-- 更可靠的验收顺序是：
-  1. 真实按钮入口
-  2. 删除/重输/rail 点击这些关键交互
-  3. 宿主输入框联动
-  4. 再看样例词链是否通过
-- 也就是说，后续以“成熟输入法可连续打字”为最高验收标准，不以“文档样例跑绿”替代产品验收。
-
-## 9. 常用命令
-
-- JVM 定向单测：
-  `./gradlew :app:testDebugUnitTest --tests org.fcitx.fcitx5.android.input.t9.T9PinyinResolverTest --tests org.fcitx.fcitx5.android.input.t9.T9SessionReducerTest --tests org.fcitx.fcitx5.android.input.t9.T9SessionBridgeTest`
+- JVM 定向测试：
+  `./gradlew :app:testDebugUnitTest --tests org.fcitx.fcitx5.android.input.prediction.PostCommitPredictionTrackerTest`
+- Prediction instrumentation：
+  `./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=org.fcitx.fcitx5.android.RimePredictionTest`
+- 展开页+预测定向用例：
+  `./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=org.fcitx.fcitx5.android.RimeIceStage3UiAcceptanceTest#expandedSelectionThatTriggersPredictionReturnsToMainCandidateBar`
 - 安装 app/plugin/androidTest：
   `./gradlew :app:installDebug :plugin:rime:installDebug :app:installDebugAndroidTest`
-- 单条 stage3 instrumentation：
-  `/Users/arc/Library/Android/sdk/platform-tools/adb shell am instrument -w -e class org.fcitx.fcitx5.android.RimeIceStage3Test#<TestName> org.fcitx.fcitx5.android.debug.test/androidx.test.runner.AndroidJUnitRunner`
 - 清日志：
-  `/Users/arc/Library/Android/sdk/platform-tools/adb logcat -c`
-- 强制停包：
-  `/Users/arc/Library/Android/sdk/platform-tools/adb shell am force-stop org.fcitx.fcitx5.android.debug`
-  `/Users/arc/Library/Android/sdk/platform-tools/adb shell am force-stop org.fcitx.fcitx5.android.debug.test`
+  `adb logcat -c`
+

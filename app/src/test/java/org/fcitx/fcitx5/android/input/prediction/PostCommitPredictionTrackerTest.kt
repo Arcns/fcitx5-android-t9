@@ -77,4 +77,21 @@ class PostCommitPredictionTrackerTest {
         assertEquals(PostCommitPredictionPhase.Idle, tracker.state.phase)
         assertFalse(tracker.state.active)
     }
+
+    @Test
+    fun deleteActionConsumesOnlyActivePrediction() {
+        val tracker = PostCommitPredictionTracker()
+
+        tracker.onCommit(schemaId = "rime_ice", committedText = "你好")
+        assertFalse(tracker.consumeDeleteActionIfPredictionVisible())
+        assertEquals(PostCommitPredictionPhase.Pending, tracker.state.phase)
+
+        tracker.onCandidateVisibilityChanged(hasCandidates = true)
+        assertTrue(tracker.consumeDeleteActionIfPredictionVisible())
+        assertEquals(PostCommitPredictionPhase.Idle, tracker.state.phase)
+        assertFalse(tracker.state.active)
+
+        assertFalse(tracker.consumeDeleteActionIfPredictionVisible())
+        assertEquals(PostCommitPredictionPhase.Idle, tracker.state.phase)
+    }
 }

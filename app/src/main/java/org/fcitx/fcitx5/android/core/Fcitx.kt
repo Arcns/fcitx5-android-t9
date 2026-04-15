@@ -347,6 +347,12 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
     override suspend fun getCandidates(offset: Int, limit: Int): Array<String> =
         withFcitxContext { getFcitxCandidates(offset, limit) ?: emptyArray() }
 
+    override suspend fun getStructuredCandidates(
+        offset: Int,
+        limit: Int
+    ): Array<FcitxEvent.Candidate> =
+        withFcitxContext { getFcitxStructuredCandidates(offset, limit) ?: emptyArray() }
+
     override suspend fun getCandidateActions(idx: Int): Array<CandidateAction> =
         withFcitxContext { getFcitxCandidateActions(idx) ?: emptyArray() }
 
@@ -551,6 +557,12 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
 
         @JvmStatic
         external fun getFcitxCandidates(offset: Int, limit: Int): Array<String>?
+
+        @JvmStatic
+        external fun getFcitxStructuredCandidates(
+            offset: Int,
+            limit: Int
+        ): Array<FcitxEvent.Candidate>?
 
         @JvmStatic
         external fun getFcitxCandidateActions(idx: Int): Array<CandidateAction>?

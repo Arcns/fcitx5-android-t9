@@ -676,6 +676,10 @@ public:
         return p_frontend->call<fcitx::IAndroidFrontend::getCandidates>(offset, limit);
     }
 
+    std::vector<CandidateEntity> getStructuredCandidates(int offset, int limit) {
+        return p_frontend->call<fcitx::IAndroidFrontend::getStructuredCandidates>(offset, limit);
+    }
+
     std::vector<CandidateActionEntity> getCandidateActions(int idx) {
         auto actions = std::vector<CandidateActionEntity>();
         for (const auto &a: p_frontend->call<fcitx::IAndroidFrontend::getCandidateActions>(idx)) {
@@ -1371,6 +1375,20 @@ Java_org_fcitx_fcitx5_android_core_Fcitx_getFcitxCandidates(JNIEnv *env, jclass 
     for (int i = 0; i < size; i++) {
         auto str = JString(env, candidates[i]);
         env->SetObjectArrayElement(array, i, str);
+    }
+    return array;
+}
+
+extern "C"
+JNIEXPORT jobjectArray JNICALL
+Java_org_fcitx_fcitx5_android_core_Fcitx_getFcitxStructuredCandidates(JNIEnv *env, jclass clazz, jint offset, jint limit) {
+    RETURN_VALUE_IF_NOT_RUNNING(nullptr)
+    auto candidates = Fcitx::Instance().getStructuredCandidates(static_cast<int>(offset), static_cast<int>(limit));
+    int size = static_cast<int>(candidates.size());
+    jobjectArray array = env->NewObjectArray(size, GlobalRef->Candidate, nullptr);
+    for (int i = 0; i < size; i++) {
+        auto obj = JRef(env, candidateEntityToObject(env, candidates[i]));
+        env->SetObjectArrayElement(array, i, obj);
     }
     return array;
 }

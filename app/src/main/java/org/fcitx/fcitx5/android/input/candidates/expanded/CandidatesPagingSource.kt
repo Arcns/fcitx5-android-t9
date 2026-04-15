@@ -29,13 +29,8 @@ class CandidatesPagingSource(
         val fallbackLimit = pageSize - structured.size
         val fallback = if (fallbackLimit > 0) {
             fcitx.runOnReady {
-                getCandidates(fallbackOffset, fallbackLimit)
-            }.mapIndexed { index, value ->
-                IndexedCandidate(
-                    candidate = FcitxEvent.Candidate("", value, ""),
-                    sourceIndex = fallbackOffset + index
-                )
-            }
+                getStructuredCandidates(fallbackOffset, fallbackLimit)
+            }.toIndexedCandidates(offset = fallbackOffset)
         } else {
             emptyList()
         }
@@ -59,4 +54,10 @@ class CandidatesPagingSource(
         return structuredCandidates.slice(startIndex until endIndex)
     }
 
+}
+
+internal fun Array<FcitxEvent.Candidate>.toIndexedCandidates(offset: Int): List<IndexedCandidate> {
+    return mapIndexed { index, candidate ->
+        IndexedCandidate(candidate = candidate, sourceIndex = offset + index)
+    }
 }

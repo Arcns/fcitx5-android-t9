@@ -46,12 +46,16 @@ class CandidateItemUi(override val ctx: Context, private val theme: Theme) : Ui 
         })
     }
 
-    fun update(candidate: FcitxEvent.Candidate, active: Boolean = false) {
+    fun update(
+        candidate: FcitxEvent.Candidate,
+        active: Boolean = false,
+        showComment: Boolean = true
+    ) {
         val fg = if (active) theme.genericActiveForegroundColor else theme.candidateTextColor
         val altFg = if (active) theme.genericActiveForegroundColor else theme.candidateCommentColor
         text.text = buildSpannedString {
             color(fg) { append(candidate.text) }
-            if (candidate.comment.isNotBlank()) {
+            if (showComment && candidate.comment.isNotBlank()) {
                 append(" ")
                 inSpans(RelativeSizeSpan(0.7f)) {
                     color(altFg) { append(candidate.comment) }

@@ -5,8 +5,8 @@
 package org.fcitx.fcitx5.android
 
 import android.view.View
-import android.view.ViewGroup
 import android.view.View.MeasureSpec
+import android.view.ViewGroup
 import androidx.test.platform.app.InstrumentationRegistry
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.keyboard.T9Keyboard
@@ -36,7 +36,7 @@ class T9KeyboardLongPressPopupSmokeTest {
                 )
                 layout(0, 0, 1080, 720)
             }
-            findVisibleTextKey(keyboard, "2")!!.performLongClick()
+            findVisibleTextKey(keyboard, "ABC")!!.performLongClick()
         }
 
         val showKeyboard = popupAction as? PopupAction.ShowKeyboardAction

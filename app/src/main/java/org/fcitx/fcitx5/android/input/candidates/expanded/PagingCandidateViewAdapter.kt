@@ -37,6 +37,13 @@ open class PagingCandidateViewAdapter(val theme: Theme) :
     var offset = 0
         private set
 
+    var showCandidateComment = true
+        set(value) {
+            if (field == value) return
+            field = value
+            notifyDataSetChanged()
+        }
+
     fun refreshWithOffset(offset: Int) {
         this.offset = offset
         refresh()
@@ -48,7 +55,7 @@ open class PagingCandidateViewAdapter(val theme: Theme) :
 
     override fun onBindViewHolder(holder: CandidateViewHolder, position: Int) {
         val entry = getItem(position)!!
-        holder.ui.update(entry.candidate)
+        holder.ui.update(entry.candidate, showComment = showCandidateComment)
         holder.text = entry.candidate.text
         holder.candidate = entry.candidate
         holder.idx = entry.sourceIndex

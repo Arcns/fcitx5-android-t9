@@ -22,6 +22,7 @@ import org.fcitx.fcitx5.android.input.bar.ExpandButtonStateMachine.TransitionEve
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fcitx.fcitx5.android.input.broadcast.InputBroadcastReceiver
 import org.fcitx.fcitx5.android.input.broadcast.ReturnKeyDrawableComponent
+import org.fcitx.fcitx5.android.input.candidates.shouldShowCandidateComment
 import org.fcitx.fcitx5.android.input.candidates.CandidateViewHolder
 import org.fcitx.fcitx5.android.input.candidates.expanded.CandidatesPagingSource
 import org.fcitx.fcitx5.android.input.candidates.expanded.ExpandedCandidateLayout
@@ -119,14 +120,20 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>> :
 
     abstract fun nextPage()
 
+    private fun syncCandidateCommentVisibility() {
+        adapter.showCandidateComment = service.shouldShowCandidateComment()
+    }
+
     override fun onAttached() {
         bar.expandButtonStateMachine.push(ExpandedCandidatesAttached)
+        syncCandidateCommentVisibility()
         candidateLayout.embeddedKeyboard.also {
             it.onReturnDrawableUpdate(returnKeyDrawable.resourceId)
             it.keyActionListener = keyActionListener
         }
         offsetJob = service.lifecycleScope.launch {
             horizontalCandidate.expandedCandidateOffset.collect {
+                syncCandidateCommentVisibility()
                 if (it <= 0) {
                     windowManager.attachWindow(KeyboardWindow)
                 } else {
@@ -137,6 +144,7 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>> :
         }
         candidatesSubmitJob = service.lifecycleScope.launch {
             candidatesPager.flow.collectLatest {
+                syncCandidateCommentVisibility()
                 adapter.submitData(it)
             }
         }
@@ -173,14 +181,25 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>> :
             if (predictionState.awaitingCandidates || predictionState.active) {
                 return
             }
-            windowManager.attachWindow(KeyboardWindow)
+            if (windowManager.isAttached(this)) {
+                windowManager.attachWindow(KeyboardWindow)
+            }
         }
     }
 
     override fun onPostCommitPredictionStateUpdate(state: PostCommitPredictionState) {
         predictionState = state
-        if (lastPreeditEmpty && state.phase == PostCommitPredictionPhase.Idle) {
-            windowManager.attachWindow(KeyboardWindow)
+        if (!lastPreeditEmpty || !windowManager.isAttached(this)) {
+            return
+        }
+        when (state.phase) {
+            PostCommitPredictionPhase.Active,
+            PostCommitPredictionPhase.Idle -> {
+                // Prediction candidates should return to the main candidate bar,
+                // not stay in expanded candidate page.
+                windowManager.attachWindow(KeyboardWindow)
+            }
+            PostCommitPredictionPhase.Pending -> Unit
         }
     }
 

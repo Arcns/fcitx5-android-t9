@@ -36,6 +36,13 @@ open class HorizontalCandidateViewAdapter(val theme: Theme) :
     var total = -1
         private set
 
+    var showCandidateComment = true
+        set(value) {
+            if (field == value) return
+            field = value
+            notifyDataSetChanged()
+        }
+
     @SuppressLint("NotifyDataSetChanged")
     fun updateCandidates(data: Array<FcitxEvent.Candidate>, total: Int) {
         updateIndexedCandidates(
@@ -71,7 +78,7 @@ open class HorizontalCandidateViewAdapter(val theme: Theme) :
     @CallSuper
     override fun onBindViewHolder(holder: CandidateViewHolder, position: Int) {
         val entry = indexedCandidates[position]
-        holder.ui.update(entry.candidate)
+        holder.ui.update(entry.candidate, showComment = showCandidateComment)
         holder.text = entry.candidate.text
         holder.candidate = entry.candidate
         holder.idx = entry.sourceIndex

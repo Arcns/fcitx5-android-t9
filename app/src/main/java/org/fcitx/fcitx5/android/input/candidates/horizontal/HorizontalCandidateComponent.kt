@@ -33,6 +33,7 @@ import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fcitx.fcitx5.android.input.broadcast.InputBroadcastReceiver
 import org.fcitx.fcitx5.android.input.candidates.CandidateViewHolder
 import org.fcitx.fcitx5.android.input.candidates.IndexedCandidate
+import org.fcitx.fcitx5.android.input.candidates.shouldShowCandidateComment
 import org.fcitx.fcitx5.android.input.candidates.expanded.decoration.FlexboxVerticalDecoration
 import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateMode.AlwaysFillWidth
 import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateMode.AutoFillWidth
@@ -181,12 +182,21 @@ class HorizontalCandidateComponent :
 
     override fun onStartInput(info: EditorInfo, capFlags: CapabilityFlags) {
         usePagedCandidates = false
+        adapter.showCandidateComment = service.shouldShowCandidateComment()
         adapter.updateCandidates(emptyArray<FcitxEvent.Candidate>(), -1)
     }
 
     override fun onCandidateUpdate(data: FcitxEvent.CandidateListEvent.Data) {
+        adapter.showCandidateComment = service.shouldShowCandidateComment()
         val candidates = data.candidates
         val total = data.total
+        val usePagedFlow = shouldUsePagedCandidates(
+            usePagedCandidates = usePagedCandidates,
+            isT9ModeActive = service.isT9ModeActive
+        )
+        if (!usePagedFlow) {
+            usePagedCandidates = false
+        }
         val maxSpanCount = maxSpanCountPref.getValue()
         when (fillStyle) {
             NeverFillWidth -> {
@@ -207,7 +217,7 @@ class HorizontalCandidateComponent :
                 secondLayoutPassNeeded = false
             }
         }
-        if (usePagedCandidates) {
+        if (usePagedFlow) {
             if (candidates.isEmpty()) {
                 adapter.updateCandidates(emptyArray<FcitxEvent.Candidate>(), total)
             } else {
@@ -227,6 +237,7 @@ class HorizontalCandidateComponent :
 
     override fun onPagedCandidateUpdate(data: FcitxEvent.PagedCandidateEvent.Data) {
         usePagedCandidates = true
+        adapter.showCandidateComment = service.shouldShowCandidateComment()
         val candidates = data.candidates
         val maxSpanCount = maxSpanCountPref.getValue()
         when (fillStyle) {
@@ -275,6 +286,11 @@ class HorizontalCandidateComponent :
                 else -> visibleCount
             }
         }
+
+        internal fun shouldUsePagedCandidates(
+            usePagedCandidates: Boolean,
+            isT9ModeActive: Boolean
+        ): Boolean = usePagedCandidates && isT9ModeActive
     }
 
     private fun triggerCandidateAction(idx: Int, actionIdx: Int) {

@@ -372,6 +372,12 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
                     refreshT9State(latestInputPanelForT9)
                 }
             }
+            is FcitxEvent.StatusAreaEvent -> {
+                updateCandidatePagingMode()
+                fcitx.runIfReady {
+                    refreshT9State(inputPanelCached)
+                }
+            }
             is FcitxEvent.DeleteSurroundingEvent -> {
                 val (before, after) = event.data
                 handleDeleteSurrounding(before, after)
@@ -570,6 +576,9 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     fun onT9BackspaceRequested() {
         debugT9BackspaceRequestCount += 1
+        if (consumeDeleteActionForPostCommitPrediction()) {
+            return
+        }
         resetPostCommitPrediction()
         postFcitxJob {
             refreshT9State(inputPanelCached)
@@ -620,6 +629,9 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     private fun handleBackspaceKey() {
+        if (consumeDeleteActionForPostCommitPrediction()) {
+            return
+        }
         resetPostCommitPrediction()
         val lastSelection = selection.latest
         if (lastSelection.isNotEmpty()) {
@@ -649,6 +661,23 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         } else {
             currentInputConnection.commitText("", 0)
         }
+    }
+
+    private fun consumeDeleteActionForPostCommitPrediction(): Boolean {
+        if (_postCommitPredictionState.value.phase != PostCommitPredictionPhase.Active) {
+            return false
+        }
+        cancelPendingPredictionClear()
+        var consumed = false
+        updatePostCommitPredictionState {
+            consumed = consumeDeleteActionIfPredictionVisible()
+        }
+        if (consumed) {
+            postFcitxJob {
+                reset()
+            }
+        }
+        return consumed
     }
 
     private fun handleT9HostBackspace() {

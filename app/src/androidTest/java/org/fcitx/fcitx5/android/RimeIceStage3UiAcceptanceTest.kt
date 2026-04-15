@@ -49,6 +49,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.BeforeClass
@@ -708,7 +709,7 @@ class RimeIceStage3UiAcceptanceTest {
     }
 
     @Test
-    fun expandedCandidateWindowPreservesStructuredTextAndCommentForVisibleRows() = runBlocking {
+    fun expandedCandidateWindowHidesRenderedCommentForVisibleT9Rows() = runBlocking {
         val activity = prepareVisibleT9Ime()
         try {
             val service = waitForRunningFcitxService()
@@ -742,8 +743,12 @@ class RimeIceStage3UiAcceptanceTest {
             assertEquals(expected.text, row.text)
             assertEquals(expected.comment, row.comment)
             assertTrue(
-                "Expanded row should render the exact structured candidate text, not a flattened fallback: row=$row expected=$expected",
+                "Expanded row should still render the structured candidate text: row=$row expected=$expected",
                 row.renderedText.contains(expected.text)
+            )
+            assertFalse(
+                "Expanded row should hide T9 comment text while keeping the underlying structured candidate intact: row=$row expected=$expected",
+                row.renderedText.contains(expected.comment)
             )
         } finally {
             finishActivity(activity)
@@ -784,6 +789,34 @@ class RimeIceStage3UiAcceptanceTest {
     }
 
     @Test
+    fun expandedSingleDigitTwoCandidateWindowHidesRenderedLatinPinyin() = runBlocking {
+        val activity = prepareVisibleT9Ime()
+        try {
+            val service = waitForRunningFcitxService()
+            withServiceFcitx(service) {
+                setCandidatePagingMode(1)
+            }
+
+            tapVisibleT9Digit("2")
+            tapExpandCandidateButton()
+
+            val expandedRows = waitForExpandedCandidateRows { rows ->
+                rows.size >= 6
+            }
+            val rowWithLatin = expandedRows.firstOrNull { row ->
+                row.renderedText.any { it in 'a'..'z' || it in 'A'..'Z' }
+            }
+
+            assertNull(
+                "Single-digit 2 expanded candidates should not render Latin pinyin text; rows=$expandedRows",
+                rowWithLatin
+            )
+        } finally {
+            finishActivity(activity)
+        }
+    }
+
+    @Test
     fun tappingExpandedSingleDigitCandidateBeyondFirstPageCommitsWithoutCrash() = runBlocking {
         val activity = prepareVisibleT9Ime()
         try {
@@ -807,6 +840,47 @@ class RimeIceStage3UiAcceptanceTest {
             assertTrue(
                 "Expanded candidate tap should commit the tapped row without crashing; row=$targetRow rows=$expandedRows",
                 targetRow.text.isNotBlank()
+            )
+        } finally {
+            finishActivity(activity)
+        }
+    }
+
+    @Test
+    fun expandedSelectionThatTriggersPredictionReturnsToMainCandidateBar() = runBlocking {
+        val activity = prepareVisibleT9Ime()
+        try {
+            val service = waitForRunningFcitxService()
+            val editText = activity.findViewById<EditText>(R.id.clipboard_edit_text)
+            clearHostText(editText)
+            withServiceFcitx(service) {
+                setCandidatePagingMode(1)
+            }
+
+            tapVisibleT9Digit("2")
+            tapVisibleT9Digit("3")
+            tapVisibleT9Digit("3")
+            tapExpandCandidateButton()
+            val expandedRows = waitForExpandedCandidateRows { rows -> rows.isNotEmpty() }
+            val selectedCandidate = expandedRows.firstOrNull { it.text == "测" } ?: expandedRows.first()
+
+            tapExpandedCandidateRow(selectedCandidate.text)
+            waitForVisibleHorizontalCandidates { candidates ->
+                candidates.any { it.text == "大" }
+            }
+            tapVisibleHorizontalCandidate("大")
+            waitForClearedT9Composition(service)
+            waitForHostText(editText) { host ->
+                host.isNotBlank() && host.endsWith("大")
+            }
+            waitForExpandedCandidateWindowToClose()
+
+            val predictionCandidates = waitForVisibleHorizontalCandidates { candidates ->
+                candidates.isNotEmpty()
+            }
+            assertTrue(
+                "Prediction should continue on the main candidate bar after expanded selection; candidates=$predictionCandidates",
+                predictionCandidates.isNotEmpty()
             )
         } finally {
             finishActivity(activity)
@@ -1392,6 +1466,29 @@ class RimeIceStage3UiAcceptanceTest {
         throw AssertionError("unreachable")
     }
 
+    private suspend fun waitForExpandedCandidateWindowToClose() {
+        val deadline = SystemClock.uptimeMillis() + UI_WAIT_TIMEOUT_MS
+        var lastRows = emptyList<ExpandedCandidateRowSnapshot>()
+        var lastCandidates = emptyList<HorizontalCandidateSnapshot>()
+        while (SystemClock.uptimeMillis() < deadline) {
+            val service = findRunningFcitxService()
+            if (service != null) {
+                val expandedRecycler = extractExpandedCandidateRecyclerView(service)
+                if (expandedRecycler == null || !readOnMain { expandedRecycler.isShown }) {
+                    return
+                }
+                lastRows = readExpandedCandidateRows(service)
+                lastCandidates = readVisibleHorizontalCandidates(service)
+            }
+            delay(100)
+        }
+        fail(
+            "Timed out waiting for expanded candidate window to close; " +
+                "lastRows=$lastRows lastCandidates=$lastCandidates"
+        )
+        throw AssertionError("unreachable")
+    }
+
     private suspend fun waitForVisibleHorizontalCandidates(
         predicate: (List<HorizontalCandidateSnapshot>) -> Boolean
     ): List<HorizontalCandidateSnapshot> {
@@ -1920,10 +2017,27 @@ class RimeIceStage3UiAcceptanceTest {
     }
 
     private suspend fun waitForVisibleT9Digit(label: String): View {
-        return waitForVisibleT9TextKey(label)
+        return waitForVisibleT9TextKey(*visibleT9DigitLabels(label))
+    }
+
+    private fun visibleT9DigitLabels(label: String): Array<String> = when (label) {
+        "1" -> arrayOf("1", "'")
+        "2" -> arrayOf("2", "ABC")
+        "3" -> arrayOf("3", "DEF")
+        "4" -> arrayOf("4", "GHI")
+        "5" -> arrayOf("5", "JKL")
+        "6" -> arrayOf("6", "MNO")
+        "7" -> arrayOf("7", "PQRS")
+        "8" -> arrayOf("8", "TUV")
+        "9" -> arrayOf("9", "WXYZ")
+        else -> arrayOf(label)
     }
 
     private suspend fun waitForVisibleT9TextKey(label: String): View {
+        return waitForVisibleT9TextKey(*arrayOf(label))
+    }
+
+    private suspend fun waitForVisibleT9TextKey(vararg labels: String): View {
         var lastDebug = ""
         repeat(50) {
             findRunningFcitxService()?.let { service ->
@@ -1931,12 +2045,14 @@ class RimeIceStage3UiAcceptanceTest {
                 lastDebug = debugT9KeyboardState(service)
                 extractVisibleT9MainKeyboard(service)
                     ?.let { keyboard ->
-                        findVisibleTextKey(keyboard as View, label)?.let { return it }
+                        labels.firstNotNullOfOrNull { label ->
+                            findVisibleTextKey(keyboard as View, label)
+                        }?.let { return it }
                     }
             }
             delay(100)
         }
-        fail("Timed out waiting for visible T9 digit key $label; $lastDebug")
+        fail("Timed out waiting for visible T9 digit key ${labels.toList()}; $lastDebug")
         throw AssertionError("unreachable")
     }
 

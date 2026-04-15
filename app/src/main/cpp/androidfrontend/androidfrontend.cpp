@@ -211,6 +211,42 @@ public:
         return candidates;
     }
 
+    std::vector<CandidateEntity> getStructuredCandidates(const int offset, const int limit) {
+        std::vector<CandidateEntity> candidates;
+        const auto &list = inputPanel().candidateList();
+        if (list) {
+            const int last = offset + limit;
+            const auto &bulk = list->toBulk();
+            if (bulk) {
+                const int totalSize = bulk->totalSize();
+                const int end = totalSize < 0 ? last : std::min(totalSize, last);
+                for (int i = offset; i < end; i++) {
+                    try {
+                        auto &candidate = bulk->candidateFromAll(i);
+                        candidates.emplace_back(
+                                "",
+                                filterString(candidate.text()),
+                                filterString(candidate.comment())
+                        );
+                    } catch (const std::invalid_argument &e) {
+                        break;
+                    }
+                }
+            } else {
+                const int end = std::min(list->size(), last);
+                for (int i = offset; i < end; i++) {
+                    const auto &candidate = list->candidate(i);
+                    candidates.emplace_back(
+                            filterString(list->label(i)),
+                            filterString(candidate.text()),
+                            filterString(candidate.comment())
+                    );
+                }
+            }
+        }
+        return candidates;
+    }
+
     std::vector<CandidateAction> getCandidateAction(const int idx) {
         std::vector<CandidateAction> actions;
         const auto &list = inputPanel().candidateList();
@@ -517,6 +553,11 @@ void AndroidFrontend::setCandidateListCallback(const CandidateListCallback &call
 std::vector<std::string> AndroidFrontend::getCandidates(const int offset, const int limit) {
     if (!activeIC_) return {};
     return activeIC_->getCandidates(offset, limit);
+}
+
+std::vector<CandidateEntity> AndroidFrontend::getStructuredCandidates(const int offset, const int limit) {
+    if (!activeIC_) return {};
+    return activeIC_->getStructuredCandidates(offset, limit);
 }
 
 void AndroidFrontend::deleteSurrounding(const int before, const int after) {
