@@ -36,7 +36,6 @@ class FcitxComponentPlugin : Plugin<Project> {
         val installTask = target.tasks.register(INSTALL_TASK)
         val deleteTask = target.tasks.register(DELETE_TASK)
         registerCMakeTask(target, "generate-desktop-file", "config")
-        registerCMakeTask(target, "translation-file", "translation")
         registerCleanTask(target)
         target.extensions.create<FcitxComponentExtension>(EXTENSION)
         target.afterEvaluate {
@@ -44,7 +43,6 @@ class FcitxComponentPlugin : Plugin<Project> {
             ext.includeLibs.forEach {
                 val project = rootProject.project(":lib:$it")
                 registerCMakeTask(target, "generate-desktop-file", "config", project)
-                registerCMakeTask(target, "translation-file", "translation", project)
             }
             if (ext.excludeFiles.isNotEmpty()) {
                 deleteTask.get().apply {
@@ -103,7 +101,6 @@ class FcitxComponentPlugin : Plugin<Project> {
 
     private fun registerCleanTask(project: Project) {
         project.tasks.register<Delete>(CLEAN_TASK) {
-            delete(project.assetsDir.resolve("usr/share/locale"))
             // delete all non symlink files
             // true -> delete
             val files = mutableMapOf<String, Boolean>()

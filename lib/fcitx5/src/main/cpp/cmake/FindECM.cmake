@@ -1,4 +1,9 @@
-if(DEFINED ENV{ECM_DIR})
+get_filename_component(_fcitx5_android_root "${CMAKE_CURRENT_LIST_DIR}/../../../../../../" ABSOLUTE)
+set(_fcitx5_android_ecm_dir "${_fcitx5_android_root}/third_party/extra-cmake-modules/share/ECM/cmake")
+
+if(EXISTS "${_fcitx5_android_ecm_dir}/ECMConfig.cmake")
+    set(ECM_DIR "${_fcitx5_android_ecm_dir}")
+elseif(DEFINED ENV{ECM_DIR})
     set(ECM_DIR $ENV{ECM_DIR})
 elseif(CMAKE_HOST_WIN32)
     set(ECM_DIR "D:/msys64/ucrt64/share/ECM/cmake")

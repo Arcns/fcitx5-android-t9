@@ -1,12 +1,39 @@
 # Module :app
 # Installed data
 /app/src/main/assets/usr/
+# Keep prebuilt zh_CN gettext runtime catalogs in repo
+!/app/src/main/assets/usr/
+/app/src/main/assets/usr/*
+!/app/src/main/assets/usr/share/
+/app/src/main/assets/usr/share/*
+!/app/src/main/assets/usr/share/locale/
+/app/src/main/assets/usr/share/locale/*
+!/app/src/main/assets/usr/share/locale/zh_CN/
+/app/src/main/assets/usr/share/locale/zh_CN/*
+!/app/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES/
+/app/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES/*
+!/app/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES/fcitx5-android.mo
+!/app/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES/fcitx5-chinese-addons.mo
+!/app/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES/fcitx5-lua.mo
+!/app/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES/fcitx5.mo
 # Generated asset descriptor
 /app/src/main/assets/descriptor.json
 
 # Plugins
 # Installed data
 /plugin/*/src/main/assets/usr/
+# Keep prebuilt zh_CN gettext runtime catalog for plugin:rime
+!/plugin/rime/src/main/assets/usr/
+/plugin/rime/src/main/assets/usr/*
+!/plugin/rime/src/main/assets/usr/share/
+/plugin/rime/src/main/assets/usr/share/*
+!/plugin/rime/src/main/assets/usr/share/locale/
+/plugin/rime/src/main/assets/usr/share/locale/*
+!/plugin/rime/src/main/assets/usr/share/locale/zh_CN/
+/plugin/rime/src/main/assets/usr/share/locale/zh_CN/*
+!/plugin/rime/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES/
+/plugin/rime/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES/*
+!/plugin/rime/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES/fcitx5-rime.mo
 # Generated asset descriptor
 /plugin/*/src/main/assets/descriptor.json
 

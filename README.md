@@ -85,8 +85,8 @@ Discuss on Telegram: [@fcitx5_android_group](https://t.me/fcitx5_android_group) 
 
 - Android SDK Platform & Build-Tools 35.
 - Android NDK (Side by side) 25 & CMake 3.22.1, they can be installed using SDK Manager in Android Studio or `sdkmanager` command line.
-- [KDE/extra-cmake-modules](https://github.com/KDE/extra-cmake-modules)
-- GNU Gettext >= 0.20 (for `msgfmt` binary; or install `appstream` if you really have to use gettext <= 0.19.)
+- `extra-cmake-modules` is vendored in this repository under `third_party/extra-cmake-modules`.
+- Prebuilt gettext runtime `.mo` files are vendored in assets (zh_CN only), so local `msgfmt` is no longer required for the default build flow.
 
 ### How to set up development environment
 
@@ -103,28 +103,10 @@ Discuss on Telegram: [@fcitx5_android_group](https://t.me/fcitx5_android_group) 
 
 </details>
 
-First, clone this repository and fetch all submodules:
+First, clone this repository:
 
 ```shell
 git clone git@github.com:fcitx5-android/fcitx5-android.git
-git submodule update --init --recursive
-```
-
-Install `extra-cmake-modules` and `gettext` with your system package manager:
-
-```shell
-# For Arch Linux (Arch has gettext in it's base meta package)
-sudo pacman -S extra-cmake-modules
-
-# For Debian/Ubuntu
-sudo apt install extra-cmake-modules gettext
-
-# For macOS
-brew install extra-cmake-modules gettext
-
-# For Windows, install MSYS2 and execute in its shell (UCRT64)
-pacman -S mingw-w64-ucrt-x86_64-extra-cmake-modules mingw-w64-ucrt-x86_64-gettext
-# then add C:\msys64\ucrt64\bin to PATH
 ```
 
 Install Android SDK Platform, Android SDK Build-Tools, Android NDK and cmake via SDK Manager in Android Studio:
