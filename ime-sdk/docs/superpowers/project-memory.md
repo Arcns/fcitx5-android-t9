@@ -1,219 +1,161 @@
 # fcitx5-android Project Memory
 
-这份文档只保留“后续窗口最值得先知道的长期事实”。
-目标：减少重复摸索、误判验收和无效试错。
+这份文档只保留“新窗口最值得先知道的长期事实”。
+目标：减少路径误判、回归命令失效、重复排障。
 
-## 0. 当前仓库初始化现状（2026-04-15）
+## 0. 当前仓库快照（2026-04-16）
 
-- 当前目标是“零额外初始化”：`git clone` 后按 README 装好 Android SDK/NDK/CMake 即可走默认构建，不再要求手工跑 `git submodule update --init --recursive`。
-- 仓库已去除 submodule 入口：`.gitmodules` 已删除，索引里无 gitlink（非 `160000` 模式文件）。
-- `extra-cmake-modules` 已 vendor 到：
-  [third_party/extra-cmake-modules](/Users/arc/AndroidStudioProjects/fcitx5-android/third_party/extra-cmake-modules)
-- ECM 查找优先本地 vendor，再回退系统路径；入口：
-  [lib/fcitx5/src/main/cpp/cmake/FindECM.cmake](/Users/arc/AndroidStudioProjects/fcitx5-android/lib/fcitx5/src/main/cpp/cmake/FindECM.cmake)
-- gettext 运行时机制保留，但本地默认构建不再依赖 `msgfmt/msgmerge`：
-  [build-logic/convention/src/main/kotlin/FcitxComponentPlugin.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/build-logic/convention/src/main/kotlin/FcitxComponentPlugin.kt)
-  已不再注册 translation-file 构建链路。
-- 当前仅保留并提交 `zh_CN` 的预编译 `.mo`：
-  - [app/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES)
-  - [plugin/rime/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES](/Users/arc/AndroidStudioProjects/fcitx5-android/plugin/rime/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES)
-- 工作区若出现 `others/`（如 `others/Hamster`）通常是本地临时资料，不是构建必需目录；可删除以保持 `git status` 干净。
-- 以上改动已在提交 `c29bb0bd` 落盘；README 依赖说明已同步更新。
+- 本仓已完成全量 SDK 化重组（提交：`8e4cd9ef`）：
+  - 输入法核心在 `:ime-sdk:core`。
+  - `:app` 是最小 Demo 壳，仅做 SDK 调用与接入验收。
+- 当前模块结构（见 [settings.gradle.kts](/Users/arc/AndroidStudioProjects/fcitx5-android/settings.gradle.kts)）：
+  - `:app`
+  - `:ime-sdk:core`
+  - `:ime-sdk:codegen`
+  - `:ime-sdk:lib:*`
+  - `:ime-sdk:plugin:*`
+- `build-logic` 已迁入 [ime-sdk/build-logic](/Users/arc/AndroidStudioProjects/fcitx5-android/ime-sdk/build-logic)。
+- `third_party`、`tools`、`tests`、`docs`、`plugin`、`lib`、`codegen` 已迁入 `ime-sdk/` 命名空间。
 
-## 1. 先看哪里
+## 1. 先看哪里（新窗口最快上手）
 
-### 1.1 需求与方案
+### 1.1 SDK 对外入口
 
-- 九宫格主方案：
-  [docs/superpowers/plans/拼音九宫格开发方案.md](/Users/arc/AndroidStudioProjects/fcitx5-android/docs/superpowers/plans/拼音九宫格开发方案.md)
-- Stage1~Stage3 计划：
-  [docs/superpowers/plans/2026-04-09-rime-ice-stage1.md](/Users/arc/AndroidStudioProjects/fcitx5-android/docs/superpowers/plans/2026-04-09-rime-ice-stage1.md)
-  [docs/superpowers/plans/2026-04-10-rime-ice-stage2.md](/Users/arc/AndroidStudioProjects/fcitx5-android/docs/superpowers/plans/2026-04-10-rime-ice-stage2.md)
-  [docs/superpowers/plans/2026-04-10-rime-ice-stage3.md](/Users/arc/AndroidStudioProjects/fcitx5-android/docs/superpowers/plans/2026-04-10-rime-ice-stage3.md)
-- librime-predict 生成链路与可复现结论：
-  [docs/superpowers/specs/2026-04-14-librime-predict-build-chain.md](/Users/arc/AndroidStudioProjects/fcitx5-android/docs/superpowers/specs/2026-04-14-librime-predict-build-chain.md)
+- SDK API：
+  [FcitxImeSdk.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/ime-sdk/core/src/main/java/org/fcitx/fcitx5/android/sdk/FcitxImeSdk.kt)
+  - `openSetup(context)`
+  - `openSettings(context)`
+  - `isEnabled()`
+  - `isSelected()`
+  - `showPicker()`
+- 宿主覆盖配置：
+  [FcitxHostConfig.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/ime-sdk/core/src/main/java/org/fcitx/fcitx5/android/sdk/FcitxHostConfig.kt)
 
-### 1.2 关键入口代码
+### 1.2 运行时初始化（已去 Application 强绑定）
 
-- 输入法主编排：
-  [app/src/main/java/org/fcitx/fcitx5/android/input/FcitxInputMethodService.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/FcitxInputMethodService.kt)
-- Post-commit prediction 状态机：
-  [app/src/main/java/org/fcitx/fcitx5/android/input/prediction/PostCommitPredictionTracker.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/prediction/PostCommitPredictionTracker.kt)
-- 展开候选窗口与收起语义：
-  [app/src/main/java/org/fcitx/fcitx5/android/input/candidates/expanded/window/BaseExpandedCandidateWindow.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/candidates/expanded/window/BaseExpandedCandidateWindow.kt)
-- T9 状态层：
-  [app/src/main/java/org/fcitx/fcitx5/android/input/t9/T9Coordinator.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/t9/T9Coordinator.kt)
-  [app/src/main/java/org/fcitx/fcitx5/android/input/t9/T9SessionReducer.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/input/t9/T9SessionReducer.kt)
-- Rime schema 真源：
-  [plugin/rime/src/main/cpp/rime-data/rime_ice.schema.yaml](/Users/arc/AndroidStudioProjects/fcitx5-android/plugin/rime/src/main/cpp/rime-data/rime_ice.schema.yaml)
-  [plugin/rime/src/main/cpp/rime-data/t9.schema.yaml](/Users/arc/AndroidStudioProjects/fcitx5-android/plugin/rime/src/main/cpp/rime-data/t9.schema.yaml)
-- 预测库生成工具：
-  [tools/predict/build_simplified_predict_db_from_official_release.sh](/Users/arc/AndroidStudioProjects/fcitx5-android/tools/predict/build_simplified_predict_db_from_official_release.sh)
-  [tools/predict/build_predict_db_from_tsv.sh](/Users/arc/AndroidStudioProjects/fcitx5-android/tools/predict/build_predict_db_from_tsv.sh)
+- Runtime Env：
+  [FcitxRuntimeEnv.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/ime-sdk/core/src/main/java/org/fcitx/fcitx5/android/runtime/FcitxRuntimeEnv.kt)
+- AndroidX Startup 初始化器：
+  [FcitxRuntimeInitializer.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/ime-sdk/core/src/main/java/org/fcitx/fcitx5/android/runtime/FcitxRuntimeInitializer.kt)
+- Manifest 注册点（Startup meta-data、IME Service、IPC/Provider）：
+  [ime-sdk/core/src/main/AndroidManifest.xml](/Users/arc/AndroidStudioProjects/fcitx5-android/ime-sdk/core/src/main/AndroidManifest.xml)
 
-## 2. 架构边界（不要偏）
+### 1.3 输入法与数据核心
 
-### 2.1 九宫格主路线
+- IME Service：
+  [FcitxInputMethodService.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/ime-sdk/core/src/main/java/org/fcitx/fcitx5/android/input/FcitxInputMethodService.kt)
+- 资源同步/Data Descriptor：
+  [DataManager.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/ime-sdk/core/src/main/java/org/fcitx/fcitx5/android/core/data/DataManager.kt)
+- 内嵌插件去重与识别：
+  [EmbeddedPlugins.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/ime-sdk/core/src/main/java/org/fcitx/fcitx5/android/core/data/EmbeddedPlugins.kt)
+- 插件协议解析：
+  [PluginManifestParser.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/ime-sdk/core/src/main/java/org/fcitx/fcitx5/android/core/data/PluginManifestParser.kt)
+  [PluginDescriptor.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/ime-sdk/core/src/main/java/org/fcitx/fcitx5/android/core/data/PluginDescriptor.kt)
 
-- 主路线仍是：
-  `fcitx5-android -> lua/t9_processor -> Rime-ice`
-- 前端可复用现有候选栏、展开页、service 广播通道。
-- 前端不能自建 T9 authority（不要重建 digits replay/comment parser 驱动候选逻辑）。
+## 2. Demo 壳边界（必须记住）
 
-### 2.2 Rime 数据源边界
+- `:app` 现在仅保留最小 demo UI 与验收测试。
+- `app/src/main` 当前只应有 4 个文件：
+  - [AndroidManifest.xml](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/AndroidManifest.xml)
+  - [DemoActivity.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/java/org/fcitx/fcitx5/android/demo/DemoActivity.kt)
+  - [activity_demo.xml](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/res/layout/activity_demo.xml)
+  - [strings.xml](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/main/res/values/strings.xml)
+- 设计目标：宿主工程仅依赖 `:ime-sdk:core` 即可接入输入法功能。
 
-- 唯一手工可编辑真源目录：
-  [plugin/rime/src/main/cpp/rime-data](/Users/arc/AndroidStudioProjects/fcitx5-android/plugin/rime/src/main/cpp/rime-data)
-- 不要手改：
-  `plugin/rime/src/main/assets/usr/share/rime-data/`
-- `rime-data` 层级必须保留（`lua/`, `opencc/`, `cn_dicts/`, `en_dicts/` 等目录不能拍平）。
+## 3. 插件协议与宿主化边界（0.2）
 
-### 2.3 T9 authority 分层
+- 当前插件协议版本：`0.2`（见 `PluginDescriptor.pluginAPI`）。
+- 约束：插件包名前缀必须是 `<hostApplicationId>.plugin.`。
+- Action/permission 统一由宿主 appId 派生（`FcitxRuntimeEnv`）：
+  - `${appId}.plugin.MANIFEST`
+  - `${appId}.plugin.SERVICE`
+  - `${appId}.permission.PLUGIN`
+  - `${appId}.permission.IPC`
+- 旧 `0.1` 插件按不兼容处理（会被拒绝并记录失败原因）。
 
-- session/runtime 真相：Rime + plugin/rime
-- service 编排：`FcitxInputMethodService` + `T9Coordinator`
-- UI 投影：`KeyboardWindow` / `T9Keyboard` / candidate UI
+## 4. 测试迁移事实（本窗口关键）
 
-## 3. 当前稳定事实（T9 + Prediction）
+- 输入法核心 instrumentation 测试已迁到：
+  [ime-sdk/core/src/androidTest](/Users/arc/AndroidStudioProjects/fcitx5-android/ime-sdk/core/src/androidTest)
+- 核心 JVM 测试已迁到：
+  [ime-sdk/core/src/test](/Users/arc/AndroidStudioProjects/fcitx5-android/ime-sdk/core/src/test)
+- `:app` 仅保留 demo 壳验收测试：
+  - [DemoShellSmokeTest.java](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/androidTest/java/org/fcitx/fcitx5/android/demo/DemoShellSmokeTest.java)
+  - [ImeTypingAcceptanceTest.java](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/androidTest/java/org/fcitx/fcitx5/android/demo/ImeTypingAcceptanceTest.java)
 
-### 3.1 T9 raw input 不是纯数字
+## 5. 验收命令（当前可用）
 
-- 当前链路使用代表字符 bucket（含 `'` 与字母桶），不是 Hamster 的纯数字 `inputKeys` 模型。
-- side rail 干预后，raw input 允许混入真实字母。
+- 全量构建验收：
+  `./gradlew --no-daemon --max-workers=1 clean :ime-sdk:core:assembleDebug :app:assembleDebug assembleDebugPlugins`
+- JVM 回归：
+  `./gradlew --no-daemon --max-workers=1 :ime-sdk:core:testDebugUnitTest`
+- Demo fresh-install 打字验收：
+  `./gradlew --no-daemon --max-workers=1 :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=org.fcitx.fcitx5.android.demo.ImeTypingAcceptanceTest`
+- 核心 instrumentation（按类过滤）：
+  `./gradlew --no-daemon --max-workers=1 :ime-sdk:core:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=org.fcitx.fcitx5.android.RimePredictionTest`
 
-### 3.2 `t9.schema.yaml` 必须保留 bucket derive
+## 6. AAR 产物验收要点
 
-- 因 Lua 送入 Rime 的并非纯数字，`speller/algebra` 的 bucket derive 不能删。
-- 删掉会导致 `94126/233` 等路径明显偏候选。
+- 目标 AAR：
+  [ime-sdk/core/build/outputs/aar/core-debug.aar](/Users/arc/AndroidStudioProjects/fcitx5-android/ime-sdk/core/build/outputs/aar/core-debug.aar)
+- 至少应包含：
+  - `assets/descriptor.json`
+  - `assets/usr/share/fcitx5/addon/rime.conf`
+  - `assets/usr/share/rime-data/default.yaml`
+  - `jni/*/*.so`（含 `librime.so`）
+- 快速检查命令：
+  `unzip -l ime-sdk/core/build/outputs/aar/core-debug.aar | rg 'assets/descriptor.json|assets/usr/share/fcitx5/addon/rime.conf|assets/usr/share/rime-data/default.yaml|jni/.+\.so'`
 
-### 3.3 Post-commit prediction 已接入主链
+## 7. rime.conf 崩溃排障（本窗口已验证）
 
-- 生效范围：`ime == rime` 且 schema in `{rime_ice, t9}`。
-- service 侧状态机：
-  `Idle -> Pending -> Active`（见 `PostCommitPredictionTracker`）。
-- 触发与同步：
-  - `CommitStringEvent` 后 `armPostCommitPrediction(...)`
-  - `InputPanelEvent` / `CandidateListEvent` / `PagedCandidateEvent` 同步 phase
-  - 清理去抖延迟：`PENDING_PREDICTION_CLEAR_DELAY_MS = 180ms`
+- 历史高频崩溃：
+  `FileNotFoundException: usr/share/fcitx5/addon/rime.conf`
+- 本窗口验收结论：
+  - clean + 卸载重装后可正常打字；
+  - logcat 中可见 `DataManager: Action: CreateFile(path=usr/share/fcitx5/addon/rime.conf, src=Main)`；
+  - 未复现该崩溃。
+- 若未来再现，优先检查：
+  1. AAR 是否包含 `assets/usr/share/fcitx5/addon/rime.conf`。
+  2. `descriptor.json` 是否包含对应文件项。
+  3. `DataManager.sync()` 是否被执行。
 
-### 3.4 删除键与预测态语义（本次窗口确认）
+## 8. Rime/T9/Prediction 关键边界（仍有效）
 
-- 当预测态 `Active` 且候选栏显示预测候选时：
-  - 删除键先消费预测态（清空预测候选）
-  - 不应先删 composing/host 文本
-- 入口实现：
-  - `consumeDeleteActionForPostCommitPrediction()`
-  - 在 `onT9BackspaceRequested()` 与 `handleBackspaceKey()` 前置调用
+- Rime 数据真源目录：
+  [ime-sdk/plugin/rime/src/main/cpp/rime-data](/Users/arc/AndroidStudioProjects/fcitx5-android/ime-sdk/plugin/rime/src/main/cpp/rime-data)
+- 不要手改构建镜像目录：
+  `ime-sdk/plugin/rime/src/main/assets/usr/share/rime-data/`
+- `t9.schema.yaml` 的 bucket derive 规则不能随意删除。
+- Post-commit prediction 关键状态机：
+  [PostCommitPredictionTracker.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/ime-sdk/core/src/main/java/org/fcitx/fcitx5/android/input/prediction/PostCommitPredictionTracker.kt)
+- 展开候选窗口与预测态收起语义：
+  [BaseExpandedCandidateWindow.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/ime-sdk/core/src/main/java/org/fcitx/fcitx5/android/input/candidates/expanded/window/BaseExpandedCandidateWindow.kt)
 
-### 3.5 展开候选页与预测态语义（本次窗口确认）
+## 9. 迁移后常见“过时路径”替换表
 
-- 预期：在展开页选词后若进入预测态，应该退出展开页，回到主候选栏显示预测候选。
-- 现实现：`BaseExpandedCandidateWindow#onPostCommitPredictionStateUpdate`
-  - `Pending`：不收起
-  - `Active/Idle` 且 `preedit` 空、窗口已附着时：`attachWindow(KeyboardWindow)` 收起展开页
+- `:sdk:ime` -> `:ime-sdk:core`
+- `:plugin:rime` -> `:ime-sdk:plugin:rime`
+- `:lib:*` -> `:ime-sdk:lib:*`
+- `build-logic/...` -> `ime-sdk/build-logic/...`
+- `tools/predict/...` -> `ime-sdk/tools/predict/...`
+- `third_party/extra-cmake-modules/...` -> `ime-sdk/third_party/extra-cmake-modules/...`
+- `app/src/main/java/org/fcitx/...`（核心实现）-> `ime-sdk/core/src/main/java/org/fcitx/...`
 
-### 3.6 预测数据库事实
+## 10. 已过时且应避免继续使用的旧命令
 
-- schema 已启用 `predictor` + `predict_translator`，数据库名 `predict.db`。
-- 当前仓库内预测库位置：
-  [plugin/rime/src/main/cpp/rime-data/predict.db](/Users/arc/AndroidStudioProjects/fcitx5-android/plugin/rime/src/main/cpp/rime-data/predict.db)
-- 该库由官方链路生成并做简体化处理（工具在 `tools/predict/`）。
+- 旧：`./gradlew :plugin:rime:assembleDebug`
+- 新：`./gradlew :ime-sdk:plugin:rime:assembleDebug`
 
-### 3.7 简体市场约束已落测试
+- 旧：`./gradlew :app:testDebugUnitTest --tests ...`
+- 新：`./gradlew :ime-sdk:core:testDebugUnitTest --tests ...`
 
-- 回归要求：预测候选应出现简体（如 `我们`），不应出现繁体（如 `我們`）。
-- 见：
-  `RimePredictionTest#simplifiedPredictionCandidatesStaySimplifiedAfterCommit`
+- 旧：`./gradlew :app:installDebug :plugin:rime:installDebug :app:installDebugAndroidTest`
+- 新（默认内嵌 Rime 场景）：`./gradlew :app:installDebug :app:installDebugAndroidTest`
 
-## 4. 候选与展开页的长期注意点
+---
 
-### 4.1 展开页不要回退到扁平候选字符串
-
-- T9 展开页使用扁平 `getCandidates(offset, limit)` 会把 `text + comment` 混成展示文本。
-- 稳定做法是结构化候选链路：
-  `getStructuredCandidates -> CandidatesPagingSource -> Expanded adapter`
-
-### 4.2 UI 验收不要用“包含字符串就点”
-
-- 候选文本常含 comment，测试点击不能只靠 `contains("北京")`。
-- 应取结构化 `candidate.text` 或 `substringBefore(' ')` 做精确匹配。
-
-## 5. 测试与回归清单
-
-### 5.1 Prediction 主链回归
-
-- [app/src/androidTest/java/org/fcitx/fcitx5/android/RimePredictionTest.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/androidTest/java/org/fcitx/fcitx5/android/RimePredictionTest.kt)
-  - `predictDatabaseIsBundledIntoRuntimeRimeData`
-  - `rimeIceCommitCanEnterPredictionAndContinueOnce`
-  - `t9CommitCanEnterPredictionAndContinueOnce`
-  - `simplifiedPredictionCandidatesStaySimplifiedAfterCommit`
-
-### 5.2 展开页+预测交互回归（本次新增）
-
-- [app/src/androidTest/java/org/fcitx/fcitx5/android/RimeIceStage3UiAcceptanceTest.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/androidTest/java/org/fcitx/fcitx5/android/RimeIceStage3UiAcceptanceTest.kt)
-  - `expandedSelectionThatTriggersPredictionReturnsToMainCandidateBar`
-
-### 5.3 JVM 状态机回归
-
-- [app/src/test/java/org/fcitx/fcitx5/android/input/prediction/PostCommitPredictionTrackerTest.kt](/Users/arc/AndroidStudioProjects/fcitx5-android/app/src/test/java/org/fcitx/fcitx5/android/input/prediction/PostCommitPredictionTrackerTest.kt)
-
-## 6. 构建、初始化与排障套路
-
-### 6.1 零初始化依赖的自检顺序（本次窗口确认）
-
-- 先验证“本机没有 gettext 工具也能过默认链路”：
-  `GETTEXT_MSGFMT_EXECUTABLE=/__missing__/msgfmt GETTEXT_MSGMERGE_EXECUTABLE=/__missing__/msgmerge ./gradlew --no-daemon :app:generateDataDescriptor --rerun-tasks`
-- 再做整包验证：
-  `./gradlew --no-daemon :app:assembleDebug`
-- 若以上都通过，可视为默认开发流程不依赖本地 gettext 环境。
-
-### 6.2 plugin/rime 改动后的安装顺序
-
-- 常用：
-  `./gradlew :app:installDebug :plugin:rime:installDebug :app:installDebugAndroidTest`
-
-### 6.3 instrumentation 稳定性
-
-- 不要并行向同一模拟器发多条 instrumentation。
-- 卡住/状态脏时先：
-  - `adb shell am force-stop org.fcitx.fcitx5.android.debug`
-  - `adb shell am force-stop org.fcitx.fcitx5.android.debug.test`
-  - `adb logcat -c`
-
-### 6.4 KSP 缓存损坏优先清缓存
-
-- 典型报错：`NoSuchFileException ... kspCaches` / `Storage corrupted ... lookups.tab_i`
-- 先清：
-  - `app/build/kspCaches`
-  - `app/build/generated/ksp`
-  - `app/build/tmp/kspCaches`
-
-### 6.5 Gradle journal 锁冲突（本次窗口确认）
-
-- 症状：
-  `Timeout waiting to lock journal cache (/Users/arc/.gradle/caches/journal-1)`
-- 根因：
-  旧 Gradle daemon 持有 `journal-1.lock`（看日志里的 `Owner PID`）。
-- 稳定处理：
-  1. `./gradlew --stop`
-  2. `pkill -f "org.gradle.launcher.daemon.bootstrap.GradleDaemon"`
-  3. `lsof /Users/arc/.gradle/caches/journal-1/journal-1.lock`（确认无占用或仅新 daemon）
-  4. 再跑 `./gradlew help` 或目标构建任务
-- 不要在进程仍存活时硬删 lock 文件。
-
-## 7. 常用命令
-
-- 零初始化验证（禁用本地 gettext）：
-  `GETTEXT_MSGFMT_EXECUTABLE=/__missing__/msgfmt GETTEXT_MSGMERGE_EXECUTABLE=/__missing__/msgmerge ./gradlew --no-daemon :app:generateDataDescriptor --rerun-tasks`
-- 默认构建验证：
-  `./gradlew --no-daemon :app:assembleDebug`
-- JVM 定向测试：
-  `./gradlew :app:testDebugUnitTest --tests org.fcitx.fcitx5.android.input.prediction.PostCommitPredictionTrackerTest`
-- Prediction instrumentation：
-  `./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=org.fcitx.fcitx5.android.RimePredictionTest`
-- 展开页+预测定向用例：
-  `./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=org.fcitx.fcitx5.android.RimeIceStage3UiAcceptanceTest#expandedSelectionThatTriggersPredictionReturnsToMainCandidateBar`
-- 安装 app/plugin/androidTest：
-  `./gradlew :app:installDebug :plugin:rime:installDebug :app:installDebugAndroidTest`
-- 清日志：
-  `adb logcat -c`
+补充说明：
+- 本文件在根路径恢复为新窗口默认入口：
+  [docs/superpowers/project-memory.md](/Users/arc/AndroidStudioProjects/fcitx5-android/docs/superpowers/project-memory.md)
+- 为兼容旧引用，同步镜像到：
+  [ime-sdk/docs/superpowers/project-memory.md](/Users/arc/AndroidStudioProjects/fcitx5-android/ime-sdk/docs/superpowers/project-memory.md)
