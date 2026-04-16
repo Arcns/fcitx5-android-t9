@@ -1,41 +1,41 @@
-# Module :app
+# Module :ime-sdk:core
 # Installed data
-/app/src/main/assets/usr/
+/ime-sdk/core/src/main/assets/usr/
 # Keep prebuilt zh_CN gettext runtime catalogs in repo
-!/app/src/main/assets/usr/
-/app/src/main/assets/usr/*
-!/app/src/main/assets/usr/share/
-/app/src/main/assets/usr/share/*
-!/app/src/main/assets/usr/share/locale/
-/app/src/main/assets/usr/share/locale/*
-!/app/src/main/assets/usr/share/locale/zh_CN/
-/app/src/main/assets/usr/share/locale/zh_CN/*
-!/app/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES/
-/app/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES/*
-!/app/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES/fcitx5-android.mo
-!/app/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES/fcitx5-chinese-addons.mo
-!/app/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES/fcitx5-lua.mo
-!/app/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES/fcitx5.mo
+!/ime-sdk/core/src/main/assets/usr/
+/ime-sdk/core/src/main/assets/usr/*
+!/ime-sdk/core/src/main/assets/usr/share/
+/ime-sdk/core/src/main/assets/usr/share/*
+!/ime-sdk/core/src/main/assets/usr/share/locale/
+/ime-sdk/core/src/main/assets/usr/share/locale/*
+!/ime-sdk/core/src/main/assets/usr/share/locale/zh_CN/
+/ime-sdk/core/src/main/assets/usr/share/locale/zh_CN/*
+!/ime-sdk/core/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES/
+/ime-sdk/core/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES/*
+!/ime-sdk/core/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES/fcitx5-android.mo
+!/ime-sdk/core/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES/fcitx5-chinese-addons.mo
+!/ime-sdk/core/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES/fcitx5-lua.mo
+!/ime-sdk/core/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES/fcitx5.mo
 # Generated asset descriptor
-/app/src/main/assets/descriptor.json
+/ime-sdk/core/src/main/assets/descriptor.json
 
 # Plugins
 # Installed data
-/plugin/*/src/main/assets/usr/
+/ime-sdk/plugin/*/src/main/assets/usr/
 # Keep prebuilt zh_CN gettext runtime catalog for plugin:rime
-!/plugin/rime/src/main/assets/usr/
-/plugin/rime/src/main/assets/usr/*
-!/plugin/rime/src/main/assets/usr/share/
-/plugin/rime/src/main/assets/usr/share/*
-!/plugin/rime/src/main/assets/usr/share/locale/
-/plugin/rime/src/main/assets/usr/share/locale/*
-!/plugin/rime/src/main/assets/usr/share/locale/zh_CN/
-/plugin/rime/src/main/assets/usr/share/locale/zh_CN/*
-!/plugin/rime/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES/
-/plugin/rime/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES/*
-!/plugin/rime/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES/fcitx5-rime.mo
+!/ime-sdk/plugin/rime/src/main/assets/usr/
+/ime-sdk/plugin/rime/src/main/assets/usr/*
+!/ime-sdk/plugin/rime/src/main/assets/usr/share/
+/ime-sdk/plugin/rime/src/main/assets/usr/share/*
+!/ime-sdk/plugin/rime/src/main/assets/usr/share/locale/
+/ime-sdk/plugin/rime/src/main/assets/usr/share/locale/*
+!/ime-sdk/plugin/rime/src/main/assets/usr/share/locale/zh_CN/
+/ime-sdk/plugin/rime/src/main/assets/usr/share/locale/zh_CN/*
+!/ime-sdk/plugin/rime/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES/
+/ime-sdk/plugin/rime/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES/*
+!/ime-sdk/plugin/rime/src/main/assets/usr/share/locale/zh_CN/LC_MESSAGES/fcitx5-rime.mo
 # Generated asset descriptor
-/plugin/*/src/main/assets/descriptor.json
+/ime-sdk/plugin/*/src/main/assets/descriptor.json
 
 # Intellij
 .idea/*

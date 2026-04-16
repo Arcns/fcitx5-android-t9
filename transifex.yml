@@ -3,20 +3,20 @@ git:
     - filter_type: file
       file_format: Android
       source_language: en
-      source_file: app/src/main/res/values/strings.xml
-      translation_files_expression: app/src/main/res/values-<lang>/strings.xml
+      source_file: ime-sdk/core/src/main/res/values/strings.xml
+      translation_files_expression: ime-sdk/core/src/main/res/values-<lang>/strings.xml
     - filter_type: file
       file_format: Android
       source_language: en
-      source_file: lib/plugin-base/src/main/res/values/strings.xml
-      translation_files_expression: lib/plugin-base/src/main/res/values-<lang>/strings.xml
+      source_file: ime-sdk/lib/plugin-base/src/main/res/values/strings.xml
+      translation_files_expression: ime-sdk/lib/plugin-base/src/main/res/values-<lang>/strings.xml
     - filter_type: file
       file_format: Android
       source_language: en
-      source_file: plugin/anthy/src/main/res/values/strings.xml
-      translation_files_expression: plugin/anthy/src/main/res/values-<lang>/strings.xml
+      source_file: ime-sdk/plugin/anthy/src/main/res/values/strings.xml
+      translation_files_expression: ime-sdk/plugin/anthy/src/main/res/values-<lang>/strings.xml
     - filter_type: file
       file_format: po
       source_language: en
-      source_file: app/src/main/cpp/po/fcitx5-android.pot
-      translation_files_expression: app/src/main/cpp/po/<lang>.po
+      source_file: ime-sdk/core/src/main/cpp/po/fcitx5-android.pot
+      translation_files_expression: ime-sdk/core/src/main/cpp/po/<lang>.po

@@ -29,7 +29,7 @@
             sdk = final.lib.makeExtensible (self: {
 
               # Update versions here
-              # This should match to build-logic/convention/src/main/kotlin/Versions.kt
+              # This should match to ime-sdk/build-logic/convention/src/main/kotlin/Versions.kt
               cmakeVersion = "3.31.6";
               buildToolsVersion = "36.1.0";
               platformToolsVersion = "36.0.2";

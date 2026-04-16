@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <queries tools:node="remove">
+        <package android:name="${mainApplicationId}" />
+    </queries>
+
+    <queries>
+        <package android:name="${mainApplicationId}" />
+    </queries>
+
+    <application>
+        <activity
+            android:name=".AboutActivity"
+            android:directBootAware="true"
+            android:exported="true"
+            android:theme="@style/DeviceSettingsTheme"
+            tools:targetApi="24">
+            <intent-filter tools:node="remove">
+                <action android:name="${mainApplicationId}.plugin.MANIFEST" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="${mainApplicationId}.plugin.MANIFEST" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

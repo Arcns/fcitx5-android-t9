@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    <xs:simpleType name="apiVersionType">
+        <xs:restriction base="xs:string">
+            <xs:enumeration value="0.2" />
+        </xs:restriction>
+    </xs:simpleType>
+
+    <xs:complexType name="pluginType">
+        <xs:sequence>
+            <xs:element name="apiVersion" type="apiVersionType" />
+            <xs:element name="domain" type="xs:string" />
+            <xs:element name="description" type="xs:string" />
+            <xs:element name="hasService" type="xs:boolean" />
+        </xs:sequence>
+    </xs:complexType>
+    <xs:element name="plugin" type="pluginType" />
+</xs:schema>

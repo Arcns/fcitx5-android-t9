@@ -35,14 +35,14 @@ In case you want Fcitx5 on other platforms: [macOS](https://github.com/fcitx-con
 - English (with spell check)
 - Chinese
   - Pinyin, Shuangpin, Wubi, Cangjie and custom tables (built-in, powered by [fcitx5-chinese-addons](https://github.com/fcitx/fcitx5-chinese-addons))
-  - Zhuyin/Bopomofo (via [Chewing Plugin](./plugin/chewing))
-  - Jyutping (via [Jyutping Plugin](./plugin/jyutping/), powered by [libime-jyutping](https://github.com/fcitx/libime-jyutping))
-- Vietnamese (via [UniKey Plugin](./plugin/unikey), supports Telex, VNI and VIQR)
-- Japanese (via [Anthy Plugin](./plugin/anthy))
-- Korean (via [Hangul Plugin](./plugin/hangul))
-- Sinhala (via [Sayura Plugin](./plugin/sayura))
-- Thai (via [Thai Plugin](./plugin/thai))
-- Generic (via [RIME Plugin](./plugin/rime), supports importing custom schemas)
+- Zhuyin/Bopomofo (via [Chewing Plugin](./ime-sdk/plugin/chewing))
+- Jyutping (via [Jyutping Plugin](./ime-sdk/plugin/jyutping/), powered by [libime-jyutping](https://github.com/fcitx/libime-jyutping))
+- Vietnamese (via [UniKey Plugin](./ime-sdk/plugin/unikey), supports Telex, VNI and VIQR)
+- Japanese (via [Anthy Plugin](./ime-sdk/plugin/anthy))
+- Korean (via [Hangul Plugin](./ime-sdk/plugin/hangul))
+- Sinhala (via [Sayura Plugin](./ime-sdk/plugin/sayura))
+- Thai (via [Thai Plugin](./ime-sdk/plugin/thai))
+- Generic (via [RIME Plugin](./ime-sdk/plugin/rime), supports importing custom schemas)
 
 ### Implemented Features
 
@@ -85,7 +85,7 @@ Discuss on Telegram: [@fcitx5_android_group](https://t.me/fcitx5_android_group) 
 
 - Android SDK Platform & Build-Tools 35.
 - Android NDK (Side by side) 25 & CMake 3.22.1, they can be installed using SDK Manager in Android Studio or `sdkmanager` command line.
-- `extra-cmake-modules` is vendored in this repository under `third_party/extra-cmake-modules`.
+- `extra-cmake-modules` is vendored in this repository under `ime-sdk/third_party/extra-cmake-modules`.
 - Prebuilt gettext runtime `.mo` files are vendored in assets (zh_CN only), so local `msgfmt` is no longer required for the default build flow.
 
 ### How to set up development environment
@@ -115,7 +115,7 @@ Install Android SDK Platform, Android SDK Build-Tools, Android NDK and cmake via
 <summary>Detailed steps (screenshots)</summary>
 
 **Note:** These screenshots are for references and the versions in them may be out of date.
-The current recommended versions are recorded in [Versions.kt](build-logic/convention/src/main/kotlin/Versions.kt) file.
+The current recommended versions are recorded in [Versions.kt](ime-sdk/build-logic/convention/src/main/kotlin/Versions.kt) file.
 
 ![Open SDK Manager](https://user-images.githubusercontent.com/13914967/202184493-3ee1546b-0a83-4cc9-9e41-d20b0904a0cf.png)
 
@@ -133,7 +133,7 @@ The current recommended versions are recorded in [Versions.kt](build-logic/conve
 
 - Android Studio indexing takes forever to complete and cosumes a lot of memory.
 
-    Switch to "Project" view in the "Project" tool window (namely the file tree side bar), right click `lib/fcitx5/src/main/cpp/prebuilt` directory, then select "Mark Directory as > Excluded". You may also need to restart the IDE to interrupt ongoing indexing process.
+    Switch to "Project" view in the "Project" tool window (namely the file tree side bar), right click `ime-sdk/lib/fcitx5/src/main/cpp/prebuilt` directory, then select "Mark Directory as > Excluded". You may also need to restart the IDE to interrupt ongoing indexing process.
 
 - Gradle error: "No variants found for ':app'. Check build files to ensure at least one variant exists." or "[CXX1210] <whatever>/CMakeLists.txt debug|arm64-v8a : No compatible library found"
 

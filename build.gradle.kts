@@ -11,3 +11,9 @@ plugins {
 tasks.register("clean", Delete::class) {
     delete(rootProject.layout.buildDirectory)
 }
+
+gradle.projectsEvaluated {
+    project(":ime-sdk:core").tasks.named("mergeDebugJniLibFolders").configure {
+        dependsOn(project(":ime-sdk:plugin:rime").tasks.named("copyDebugJniLibsProjectOnly"))
+    }
+}
