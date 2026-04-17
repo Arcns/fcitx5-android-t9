@@ -347,6 +347,20 @@ class T9PinyinResolver {
             rawRemainder = rawRemainder,
             preeditRemainder = preeditRemainder
         )
+        val hamsterTailHint = hamsterDigitTailHint(editablePreedit)
+        if (rawRemainder.any(Char::isDigit) &&
+            hamsterTailHint.length in 1 until rawRemainder.length
+        ) {
+            val hintedStart = rawRemainder.lastIndexOf(hamsterTailHint)
+            if (hintedStart > 0) {
+                val hintedPrefix = rawRemainder.substring(0, hintedStart)
+                if (hintedPrefix.all { it.isDigit() || it.lowercaseChar() in 'a'..'z' }) {
+                    focusOffset += hintedStart
+                    rawRemainder = rawRemainder.drop(hintedStart)
+                    preeditRemainder = hamsterTailHint
+                }
+            }
+        }
 
         val hintedLength = preeditRemainder
             .substringBefore(' ')
@@ -522,6 +536,14 @@ class T9PinyinResolver {
                 }
             }
             return trimmed.dropWhile { !isEditableChar(it) && !it.isDigit() }
+        }
+
+        private fun hamsterDigitTailHint(preeditText: String): String {
+            val compact = normalizeDelimiters(preeditText).replace(" ", "")
+            if (compact.isEmpty()) return ""
+            val firstDigitIndex = compact.indexOfFirst(Char::isDigit)
+            if (firstDigitIndex < 0) return ""
+            return compact.substring(firstDigitIndex)
         }
 
         private fun longestSyllablePrefixLength(text: String): Int =

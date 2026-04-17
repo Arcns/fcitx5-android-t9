@@ -422,6 +422,37 @@ class T9SessionReducerTest {
     }
 
     @Test
+    fun confirmedChinesePrefixInPreeditKeepsTailWindowOnUnresolvedDigits() {
+        val synced = T9SessionReducer.syncFromEngine(
+            state = T9UiState.Empty,
+            rawInput = "349436924",
+            caret = 9,
+            preedit = "地震924",
+            resolver = resolver
+        )
+
+        assertEquals(T9ReplacementWindow(start = 6, end = 9), synced.replacementWindow)
+        assertTrue(synced.sideRailEntries.any { it.text == "zai" })
+
+        val mutation = T9SessionReducer.applySideRailEntry(
+            state = synced,
+            entry = synced.sideRailEntries.first { it.text == "zai" },
+            resolver = resolver
+        )
+
+        assertEquals(
+            T9SessionCommand.ReplaceInputRange(
+                replacementWindow = T9ReplacementWindow(start = 6, end = 9),
+                replacement = "zai",
+                caret = 9
+            ),
+            mutation.command
+        )
+        assertEquals("349436zai", mutation.state.rawInput)
+        assertTrue(mutation.state.rawInput.startsWith("349436"))
+    }
+
+    @Test
     fun blankDaemonRawInputStillUsesCaretToFocusNextEditableToken() {
         val synced = T9SessionReducer.syncFromEngine(
             state = T9UiState.Empty,

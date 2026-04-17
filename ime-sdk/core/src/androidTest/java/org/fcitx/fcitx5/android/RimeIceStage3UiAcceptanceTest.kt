@@ -1175,6 +1175,62 @@ class RimeIceStage3UiAcceptanceTest {
         }
     }
 
+    @Test
+    fun selectingDiZhenThenZaiKeepsConfirmedPrefixAndShowsZaiCandidates() = runBlocking {
+        val activity = prepareVisibleT9Ime()
+        try {
+            val service = waitForRunningFcitxService()
+            withServiceFcitx(service) {
+                setCandidatePagingMode(1)
+            }
+
+            "349436924".forEach { digit ->
+                tapVisibleT9Digit(digit.toString())
+            }
+
+            tapHorizontalCandidateFromAdapter("地震")
+
+            val beforeRail = waitForVisibleSideRailItems { items ->
+                items.any { it.text == "zai" }
+            }
+            val beforeState = waitForLiveT9State { state ->
+                state.preedit.isNotBlank()
+            }
+
+            tapVisibleSideRailItem("zai")
+
+            val topPreedit = waitForTopPreeditSnapshot {
+                val normalized = normalizeVisibleT9Preedit(it.topText)
+                normalized == "地震zai" &&
+                    !it.topText.contains("gen", ignoreCase = true) &&
+                    !it.topText.contains('`') &&
+                    !it.topText.contains('‘')
+            }
+            val afterState = waitForLiveT9State { state ->
+                normalizeVisibleT9Preedit(state.preedit) == "地震zai"
+            }
+            val visibleCandidates = waitForVisibleHorizontalCandidates { candidates ->
+                candidates.any { candidate ->
+                    candidate.text in setOf("在", "再", "载", "灾", "宰", "仔")
+                }
+            }
+
+            assertEquals("地震zai", normalizeVisibleT9Preedit(topPreedit.topText))
+            assertFalse(
+                "Top preedit should not regress to zai`gen`zai-style composition; top=$topPreedit beforeRail=$beforeRail beforeState=$beforeState afterState=$afterState snapshot=<${withServiceFcitx(service) { readRimeDebugSnapshot() }}>",
+                topPreedit.topText.contains("gen", ignoreCase = true) ||
+                    topPreedit.topText.contains('`') ||
+                    topPreedit.topText.contains('‘')
+            )
+            assertTrue(
+                "Expected visible candidates to follow zai semantics after selecting side-rail zai; candidates=$visibleCandidates top=$topPreedit beforeRail=$beforeRail beforeState=$beforeState afterState=$afterState snapshot=<${withServiceFcitx(service) { readRimeDebugSnapshot() }}>",
+                visibleCandidates.any { it.text in setOf("在", "再", "载", "灾", "宰", "仔") }
+            )
+        } finally {
+            finishActivity(activity)
+        }
+    }
+
     @Ignore("Flaky side-rail undo timing on CI emulator; core backspace semantics are covered in stable cases")
     @Test
     fun visibleBackspaceRestoresLatestRailInterventionViaVisibleClicks() = runBlocking {

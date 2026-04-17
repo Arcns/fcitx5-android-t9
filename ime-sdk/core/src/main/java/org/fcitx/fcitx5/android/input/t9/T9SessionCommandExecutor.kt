@@ -86,21 +86,15 @@ private suspend fun FcitxAPI.normalizeLeakedTailDelimiterAfterSelection() {
     val snapshot = readRimeDebugSnapshot()
     val sessionInput = snapshotField(snapshot, "input")
     val commitPreview = snapshotField(snapshot, "commitTextPreview")
-    if (sessionInput.isBlank() || commitPreview.isBlank()) return
-    if (!commitPreview.contains("\\xE2\\x80\\x98")) return
-
-    val delimiterIndex = sessionInput.lastIndexOf('\'')
-    if (delimiterIndex < 0 || delimiterIndex >= sessionInput.lastIndex) return
-
-    val tail = sessionInput.substring(delimiterIndex + 1)
-    if (tail.any { it != '\'' && it.lowercaseChar() !in 'a'..'z' }) return
-
-    val normalizedInput = sessionInput.removeRange(delimiterIndex, delimiterIndex + 1)
     val currentCaret = snapshotField(snapshot, "caret").toIntOrNull() ?: sessionInput.length
-    val normalizedCaret = (currentCaret - 1).coerceAtLeast(delimiterIndex)
+    val normalized = leakedTailDelimiterNormalization(
+        sessionInput = sessionInput,
+        commitPreview = commitPreview,
+        currentCaret = currentCaret
+    ) ?: return
 
-    setInput(normalizedInput)
-    setCaret(normalizedCaret)
+    setInput(normalized.input)
+    setCaret(normalized.caret)
 }
 
 private fun snapshotField(snapshot: String, key: String): String =
@@ -109,3 +103,39 @@ private fun snapshotField(snapshot: String, key: String): String =
         .lastOrNull()
         ?.substringAfter('=')
         .orEmpty()
+
+internal data class TailDelimiterNormalization(
+    val input: String,
+    val caret: Int
+)
+
+private const val EscapedLeftSingleQuote = "\\xE2\\x80\\x98"
+private const val EscapedByteMarker = "\\x"
+
+internal fun leakedTailDelimiterNormalization(
+    sessionInput: String,
+    commitPreview: String,
+    currentCaret: Int
+): TailDelimiterNormalization? {
+    if (sessionInput.isBlank() || commitPreview.isBlank()) return null
+
+    val commitDelimiterIndex = commitPreview.lastIndexOf(EscapedLeftSingleQuote)
+    if (commitDelimiterIndex < 0) return null
+    val commitTail = commitPreview.substring(commitDelimiterIndex + EscapedLeftSingleQuote.length)
+    if (commitTail.isBlank()) return null
+
+    // Hamster does not normalize delimiter during ordinary ASCII tail continuation.
+    // Keep normalization as a narrow final-closure fallback only.
+    if (!commitTail.contains(EscapedByteMarker)) return null
+
+    val delimiterIndex = sessionInput.lastIndexOf('\'')
+    if (delimiterIndex < 0 || delimiterIndex >= sessionInput.lastIndex) return null
+
+    val tail = sessionInput.substring(delimiterIndex + 1)
+    if (tail.any { it != '\'' && it.lowercaseChar() !in 'a'..'z' }) return null
+
+    return TailDelimiterNormalization(
+        input = sessionInput.removeRange(delimiterIndex, delimiterIndex + 1),
+        caret = (currentCaret - 1).coerceAtLeast(delimiterIndex)
+    )
+}
